@@ -11,7 +11,7 @@ import {
   getWeekKeys,
   getWeekStartKey,
 } from '../utils/dateUtils';
-import { NetVieBadge, UnitBadge } from './NetVieBadges';
+import { NetVieBadge, ShiftCodePill, UnitBadge, VacataireBadge } from './NetVieBadges';
 import type { ViewScope } from './ProSearchBar';
 
 interface WeekViewProps {
@@ -66,7 +66,11 @@ export function WeekView({
 
   const filteredTeam = useMemo(() => {
     return professionals
-      .filter((p) => (unitFilter === 'ALL' ? true : p.defaultUnit === unitFilter))
+      .filter((p) => {
+        if (unitFilter === 'ALL') return true;
+        if (unitFilter === 'VAC') return Boolean(p.isVacataire) || p.defaultUnit === 'VAC';
+        return p.defaultUnit === unitFilter;
+      })
       .sort((a, b) => a.defaultUnit.localeCompare(b.defaultUnit) || a.fullName.localeCompare(b.fullName));
   }, [professionals, unitFilter]);
 
@@ -143,7 +147,7 @@ export function WeekView({
                         <span style={{ fontSize: 12.5, fontWeight: 800, whiteSpace: 'nowrap' }}>
                           {pro.firstName} {pro.lastName.charAt(0)}.
                         </span>
-                        <UnitBadge unit={pro.defaultUnit} />
+                        <UnitBadge unit={pro.isVacataire ? 'VAC' : pro.defaultUnit} />
                       </button>
                     </td>
                     {weekKeys.map((k) => {
@@ -180,7 +184,7 @@ export function WeekView({
                           >
                             {e.startTime ? (
                               <>
-                                <span>{e.startTime.replace(':00', 'h')}</span>
+                                <span>{e.baseShiftCode || e.shiftCode}</span>
                                 {e.netVieGroup && <span>{e.netVieGroup}</span>}
                               </>
                             ) : (
@@ -267,11 +271,13 @@ export function WeekView({
                 ) : isWork ? (
                   <>
                     <div className="week-day-primary tabular-nums">
+                      <ShiftCodePill code={e.shiftCode} />
                       <span>
-                        {e.startTime && e.endTime ? `${e.startTime} – ${e.endTime}` : e.shiftCode}
+                        {e.startTime && e.endTime ? `${e.startTime} – ${e.endTime}` : e.label}
                       </span>
                       <UnitBadge unit={e.unit} />
                       <NetVieBadge group={e.netVieGroup} withLabel={false} />
+                      {selectedPro.isVacataire && <VacataireBadge />}
                     </div>
                     <div className="week-day-secondary tabular-nums">
                       <span>{e.label}</span>

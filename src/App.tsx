@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AppTab,
   AzureAuthConfig,
@@ -16,6 +16,7 @@ import {
   loadActiveSourceId,
   loadAzureConfig,
   loadCachedDataset,
+  loadLiveSyncEnabled,
   loadMappingConfig,
   loadPinnedProId,
   loadShiftRules,
@@ -24,6 +25,7 @@ import {
   saveActiveSourceId,
   saveAzureConfig,
   saveCachedDataset,
+  saveLiveSyncEnabled,
   saveMappingConfig,
   savePinnedProId,
   saveShiftRules,
@@ -71,7 +73,7 @@ export function App() {
   const [dataset, setDataset] = useState<PlanningDataset>(() => {
     const cached = loadCachedDataset();
     if (cached) return cached;
-    return generateDemoPlanning(new Date().getFullYear(), loadShiftRules());
+    return generateDemoPlanning(2027, loadShiftRules());
   });
 
   const [pinnedProId, setPinnedProId] = useState<string | null>(() => loadPinnedProId());
@@ -87,7 +89,9 @@ export function App() {
   const [unitFilter, setUnitFilter] = useState<UnitId | 'ALL'>('ALL');
   const [netVieFilter, setNetVieFilter] = useState<NetVieGroup | 'ALL'>('ALL');
   const [isSyncing, setIsSyncing] = useState(false);
+  const [liveSyncEnabled, setLiveSyncEnabled] = useState<boolean>(() => loadLiveSyncEnabled());
   const [toast, setToast] = useState<ToastState | null>(null);
+  const lastAutoSyncRef = useRef<number>(0);
 
   const showToast = useCallback((message: string, tone: ToastState['tone'] = 'info') => {
     setToast({ message, tone });
@@ -119,10 +123,11 @@ export function App() {
   }, [dataset, selectedProId, pinnedProId]);
 
   const handleSyncSource = useCallback(
-    async (source: SharePointSource) => {
+    async (source: SharePointSource, options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
       // Option directe (Power Automate / URL HTTPS vers le .xlsx) sans Client ID Azure
       if (source.directSyncUrl?.trim()) {
-        setIsSyncing(true);
+        if (!silent) setIsSyncing(true);
         try {
           const { buffer, fileName } = await fetchDirectWorkbookUrl(source.directSyncUrl);
           const parsed = parseWorkbookArrayBuffer(buffer, {
@@ -137,6 +142,7 @@ export function App() {
           setDataset(parsed);
           saveCachedDataset(parsed);
           const syncedAt = new Date().toISOString();
+          lastAutoSyncRef.current = Date.now();
           setSources((prev) => {
             const updated = prev.map((s) => (s.id === source.id ? { ...s, lastSyncedAt: syncedAt } : s));
             saveSources(updated);
@@ -144,26 +150,32 @@ export function App() {
           });
           setActiveSourceId(source.id);
           saveActiveSourceId(source.id);
-          showToast(`Synchronisé (lien direct) : ${parsed.professionals.length} pros (${parsed.availableMonths.length} mois).`, 'success');
+          if (!silent) {
+            showToast(`Synchronisé en live : ${parsed.professionals.length} pros (${parsed.availableMonths.length} mois).`, 'success');
+          }
         } catch (err) {
-          showToast(err instanceof Error ? err.message : 'Erreur lors de la synchronisation directe.', 'error');
+          if (!silent) {
+            showToast(err instanceof Error ? err.message : 'Erreur lors de la synchronisation directe.', 'error');
+          }
         } finally {
-          setIsSyncing(false);
+          if (!silent) setIsSyncing(false);
         }
         return;
       }
 
       if (!azureConfig.clientId.trim()) {
-        setActiveTab('sharepoint');
-        showToast('Renseignez le Client ID Microsoft 365, une URL directe Power Automate, ou importez le fichier Excel (.xlsx).', 'error');
+        if (!silent) {
+          setActiveTab('sharepoint');
+          showToast('Renseignez le Client ID Microsoft 365, une URL directe Power Automate, ou importez le fichier Excel (.xlsx).', 'error');
+        }
         return;
       }
 
-      setIsSyncing(true);
+      if (!silent) setIsSyncing(true);
       try {
         const token = await acquireGraphAccessToken(azureConfig, { syncSourceIdOnReturn: source.id });
         if (token === 'redirect') {
-          showToast('Redirection vers Microsoft 365…', 'info');
+          if (!silent) showToast('Redirection vers Microsoft 365…', 'info');
           return;
         }
         const { buffer, fileName } = await fetchSharePointWorkbook(source.url, token);
@@ -179,6 +191,7 @@ export function App() {
         setDataset(parsed);
         saveCachedDataset(parsed);
         const syncedAt = new Date().toISOString();
+        lastAutoSyncRef.current = Date.now();
         setSources((prev) => {
           const updated = prev.map((s) => (s.id === source.id ? { ...s, lastSyncedAt: syncedAt } : s));
           saveSources(updated);
@@ -186,11 +199,15 @@ export function App() {
         });
         setActiveSourceId(source.id);
         saveActiveSourceId(source.id);
-        showToast(`Synchronisé : ${parsed.professionals.length} pros (${parsed.availableMonths.length} mois).`, 'success');
+        if (!silent) {
+          showToast(`Synchronisé : ${parsed.professionals.length} pros (${parsed.availableMonths.length} mois).`, 'success');
+        }
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Erreur lors de la synchronisation.', 'error');
+        if (!silent) {
+          showToast(err instanceof Error ? err.message : 'Erreur lors de la synchronisation.', 'error');
+        }
       } finally {
-        setIsSyncing(false);
+        if (!silent) setIsSyncing(false);
       }
     },
     [azureConfig, shiftRules, mappingConfig, showToast]
@@ -200,6 +217,37 @@ export function App() {
     () => sources.find((s) => s.id === activeSourceId) ?? sources[0],
     [sources, activeSourceId]
   );
+
+  // Live Auto-Sync : au chargement, au retour sur l'onglet/téléphone, et toutes les 60 s
+  useEffect(() => {
+    if (!liveSyncEnabled || !activeSource) return;
+    const canSilentSync = Boolean(activeSource.directSyncUrl?.trim()) || Boolean(msalAccountName && azureConfig.clientId.trim());
+    if (!canSilentSync) return;
+
+    const triggerIfDue = (cooldownMs: number) => {
+      if (Date.now() - lastAutoSyncRef.current < cooldownMs) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void handleSyncSource(activeSource, { silent: true });
+    };
+
+    // Synchro silencieuse immédiate au démarrage si une source live est prête
+    triggerIfDue(5_000);
+
+    const intervalId = window.setInterval(() => triggerIfDue(55_000), 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') triggerIfDue(30_000);
+    };
+    const onFocus = () => triggerIfDue(30_000);
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [liveSyncEnabled, activeSource, msalAccountName, azureConfig.clientId, handleSyncSource]);
 
   // Traiter le retour de redirection Microsoft 365 (mobile / PWA) et vérifier la session existante
   useEffect(() => {
@@ -375,10 +423,16 @@ export function App() {
 
   const handleResetDemo = () => {
     clearCachedDataset();
-    const demo = generateDemoPlanning(new Date().getFullYear(), shiftRules);
+    const demo = generateDemoPlanning(2027, shiftRules);
     setDataset(demo);
     setActiveTab('day');
-    showToast('Données de démonstration MAS rechargées.', 'info');
+    showToast('Données de démonstration 2027 rechargées.', 'info');
+  };
+
+  const handleToggleLiveSync = (enabled: boolean) => {
+    setLiveSyncEnabled(enabled);
+    saveLiveSyncEnabled(enabled);
+    showToast(enabled ? 'Mise à jour en live activée (60 s).' : 'Mise à jour en live désactivée.', 'info');
   };
 
   const handleUpdateShiftRules = (nextRules: ShiftRule[]) => {
@@ -425,6 +479,7 @@ export function App() {
           activeSource={activeSource}
           theme={theme}
           isSyncing={isSyncing}
+          liveSyncActive={liveSyncEnabled && Boolean(activeSource?.directSyncUrl || msalAccountName)}
           onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
           onQuickSync={() => activeSource && handleSyncSource(activeSource)}
           onOpenSharePoint={() => setActiveTab('sharepoint')}
@@ -501,6 +556,8 @@ export function App() {
             shiftRules={shiftRules}
             mappingConfig={mappingConfig}
             isSyncing={isSyncing}
+            liveSyncEnabled={liveSyncEnabled}
+            onToggleLiveSync={handleToggleLiveSync}
             onAddSource={handleAddSource}
             onSelectSource={handleSelectSource}
             onDeleteSource={handleDeleteSource}

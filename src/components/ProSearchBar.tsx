@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Star, User, Users, X } from 'lucide-react';
 import type { NetVieGroup, Professional, UnitId } from '../types/planning';
 import { normalizeText } from '../utils/dateUtils';
-import { UnitBadge } from './NetVieBadges';
+import { MedocBadge, NetVieBadge, UnitBadge, VacataireBadge } from './NetVieBadges';
 
 export type ViewScope = 'pro' | 'team';
 
@@ -60,7 +60,9 @@ export function ProSearchBar({
       });
     }
     return professionals.filter((p) => {
-      const hay = normalizeText(`${p.fullName} ${p.role} ${p.defaultUnit}`);
+      const hay = normalizeText(
+        `${p.fullName} ${p.role} ${p.defaultUnit} ${p.isVacataire ? 'vacataire remplacement' : ''} ${p.distribMedocs ? 'medocs' : ''}`
+      );
       return hay.includes(q);
     });
   }, [professionals, query, pinnedProId]);
@@ -82,7 +84,7 @@ export function ProSearchBar({
           placeholder={
             selectedPro && viewScope === 'pro'
               ? `${selectedPro.fullName} — changer de pro…`
-              : 'Rechercher un pro, une unité (M1/M2/M3)…'
+              : 'Rechercher un pro, vacataire, unité (U1/U2/U3)…'
           }
           value={query}
           onFocus={() => setIsOpen(true)}
@@ -138,7 +140,9 @@ export function ProSearchBar({
                         )}
                       </span>
                       <span className="search-result-meta">
-                        <UnitBadge unit={pro.defaultUnit} />
+                        {pro.isVacataire ? <VacataireBadge /> : <UnitBadge unit={pro.defaultUnit} />}
+                        <NetVieBadge group={pro.defaultPhase ?? null} withLabel={false} />
+                        {pro.distribMedocs && <MedocBadge />}
                         <span>{pro.role}</span>
                       </span>
                     </button>
@@ -186,14 +190,22 @@ export function ProSearchBar({
         {viewScope === 'team' && (
           <>
             <span className="chip-divider" aria-hidden="true" />
-            {(['ALL', 'M1', 'M2', 'M3', 'NUIT'] as const).map((u) => (
+            {(
+              [
+                { id: 'ALL', label: 'Toutes' },
+                { id: 'U1', label: 'U1' },
+                { id: 'U2', label: 'U2' },
+                { id: 'U3', label: 'U3' },
+                { id: 'VAC', label: 'Vacataires' },
+              ] as const
+            ).map((u) => (
               <button
-                key={u}
+                key={u.id}
                 type="button"
-                className={`chip pressable ${unitFilter === u ? 'selected' : ''}`}
-                onClick={() => onChangeUnitFilter(u)}
+                className={`chip pressable ${unitFilter === u.id ? 'selected' : ''}`}
+                onClick={() => onChangeUnitFilter(u.id)}
               >
-                {u === 'ALL' ? 'Toutes' : u}
+                {u.label}
               </button>
             ))}
             <span className="chip-divider" aria-hidden="true" />
@@ -202,14 +214,14 @@ export function ProSearchBar({
               className={`chip group-a pressable ${netVieFilter === 'A' ? 'selected' : ''}`}
               onClick={() => onChangeNetVieFilter(netVieFilter === 'A' ? 'ALL' : 'A')}
             >
-              NetVie A
+              Pause A
             </button>
             <button
               type="button"
               className={`chip group-b pressable ${netVieFilter === 'B' ? 'selected' : ''}`}
               onClick={() => onChangeNetVieFilter(netVieFilter === 'B' ? 'ALL' : 'B')}
             >
-              NetVie B
+              Pause B
             </button>
           </>
         )}

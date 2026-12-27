@@ -152,23 +152,20 @@ export function MonthView({
             if (e) {
               if (e.category === 'work') {
                 tagClass = e.netVieGroup === 'A' ? 'work-a' : e.netVieGroup === 'B' ? 'work-b' : 'work';
-                tagText = e.netVieGroup
-                  ? `${e.startTime ? e.startTime.slice(0, 2) + 'h' : ''}${e.netVieGroup}`
-                  : e.startTime
-                  ? e.startTime.replace(':00', 'h').replace(':', 'h')
-                  : e.shiftCode;
+                const base = e.baseShiftCode || e.shiftCode;
+                tagText = e.netVieGroup ? `${base}${e.netVieGroup}` : base;
               } else if (e.category === 'training') {
                 tagClass = 'training';
-                tagText = 'FORM';
+                tagText = e.shiftCode || 'F';
               } else if (e.category === 'rest') {
                 tagClass = 'rest';
-                tagText = e.shiftCode;
+                tagText = e.motifCode || e.shiftCode;
               } else if (e.category === 'leave') {
                 tagClass = 'leave';
-                tagText = e.shiftCode;
-              } else if (e.category === 'absence') {
+                tagText = e.motifCode || e.shiftCode;
+              } else if (e.category === 'absence' || e.category === 'vacant') {
                 tagClass = 'absence';
-                tagText = e.shiftCode;
+                tagText = e.motifCode || e.shiftCode;
               }
             }
 

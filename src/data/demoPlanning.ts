@@ -1,6 +1,6 @@
 import type { DayEntry, NetVieGroup, PlanningDataset, Professional, ShiftRule, UnitId } from '../types/planning';
-import { getDaysInMonth, shiftTimeRange, toDateKey } from '../utils/dateUtils';
-import { DEFAULT_SHIFT_RULES } from './defaultConfig';
+import { getDaysInMonth, toDateKey } from '../utils/dateUtils';
+import { DEFAULT_SHIFT_RULES, MOTIF_LABELS } from './defaultConfig';
 
 interface DemoProSeed {
   id: string;
@@ -8,124 +8,52 @@ interface DemoProSeed {
   lastName: string;
   role: string;
   unit: UnitId;
+  phase: NetVieGroup;
+  distribMedocs?: boolean;
+  isVacataire?: boolean;
   patternOffset: number;
-  isNight?: boolean;
-  isTransversal?: boolean;
 }
 
 const DEMO_PROS: DemoProSeed[] = [
-  // M1 (6 pros)
-  { id: 'm1-camille-bernard', firstName: 'Camille', lastName: 'Bernard', role: 'Aide-soignante', unit: 'M1', patternOffset: 0 },
-  { id: 'm1-lucas-moreau', firstName: 'Lucas', lastName: 'Moreau', role: 'AES / AMP', unit: 'M1', patternOffset: 1 },
-  { id: 'm1-ines-diallo', firstName: 'Inès', lastName: 'Diallo', role: 'Éducatrice spéc.', unit: 'M1', patternOffset: 2 },
-  { id: 'm1-thomas-petit', firstName: 'Thomas', lastName: 'Petit', role: 'Aide-soignant', unit: 'M1', patternOffset: 3 },
-  { id: 'm1-sarah-benali', firstName: 'Sarah', lastName: 'Benali', role: 'AES / AMP', unit: 'M1', patternOffset: 4 },
-  { id: 'm1-julien-roux', firstName: 'Julien', lastName: 'Roux', role: 'IDE', unit: 'M1', patternOffset: 5 },
+  // Unité 1 (U1)
+  { id: 'u1-camille-bernard', firstName: 'Camille', lastName: 'Bernard', role: 'AS', unit: 'U1', phase: 'A', distribMedocs: true, patternOffset: 0 },
+  { id: 'u1-lucas-moreau', firstName: 'Lucas', lastName: 'Moreau', role: 'AES', unit: 'U1', phase: 'B', patternOffset: 1 },
+  { id: 'u1-ines-diallo', firstName: 'Inès', lastName: 'Diallo', role: 'AMP', unit: 'U1', phase: 'A', patternOffset: 2 },
+  { id: 'u1-thomas-petit', firstName: 'Thomas', lastName: 'Petit', role: 'AS', unit: 'U1', phase: 'B', distribMedocs: true, patternOffset: 3 },
 
-  // M2 (6 pros)
-  { id: 'm2-lea-laurent', firstName: 'Léa', lastName: 'Laurent', role: 'AES / AMP', unit: 'M2', patternOffset: 0 },
-  { id: 'm2-karim-haddad', firstName: 'Karim', lastName: 'Haddad', role: 'Aide-soignant', unit: 'M2', patternOffset: 1 },
-  { id: 'm2-chloe-mercier', firstName: 'Chloé', lastName: 'Mercier', role: 'Éducatrice spéc.', unit: 'M2', patternOffset: 2 },
-  { id: 'm2-nathan-girard', firstName: 'Nathan', lastName: 'Girard', role: 'AES / AMP', unit: 'M2', patternOffset: 3 },
-  { id: 'm2-amina-toure', firstName: 'Amina', lastName: 'Touré', role: 'Aide-soignante', unit: 'M2', patternOffset: 4 },
-  { id: 'm2-mathieu-faure', firstName: 'Mathieu', lastName: 'Faure', role: 'IDE', unit: 'M2', patternOffset: 5 },
+  // Unité 2 (U2)
+  { id: 'u2-lea-laurent', firstName: 'Léa', lastName: 'Laurent', role: 'AES', unit: 'U2', phase: 'A', patternOffset: 0 },
+  { id: 'u2-karim-haddad', firstName: 'Karim', lastName: 'Haddad', role: 'AS', unit: 'U2', phase: 'B', distribMedocs: true, patternOffset: 1 },
+  { id: 'u2-chloe-mercier', firstName: 'Chloé', lastName: 'Mercier', role: 'AMP', unit: 'U2', phase: 'A', patternOffset: 2 },
+  { id: 'u2-nathan-girard', firstName: 'Nathan', lastName: 'Girard', role: 'AES', unit: 'U2', phase: 'B', patternOffset: 3 },
 
-  // M3 (4 pros)
-  { id: 'm3-claire-dupont', firstName: 'Claire', lastName: 'Dupont', role: 'Aide-soignante', unit: 'M3', patternOffset: 0 },
-  { id: 'm3-mehdi-kaci', firstName: 'Mehdi', lastName: 'Kaci', role: 'AES / AMP', unit: 'M3', patternOffset: 1 },
-  { id: 'm3-manon-lefevre', firstName: 'Manon', lastName: 'Lefèvre', role: 'Éducatrice spéc.', unit: 'M3', patternOffset: 2 },
-  { id: 'm3-david-nguyen', firstName: 'David', lastName: 'Nguyen', role: 'AES / AMP', unit: 'M3', patternOffset: 3 },
+  // Unité 3 (U3)
+  { id: 'u3-claire-dupont', firstName: 'Claire', lastName: 'Dupont', role: 'AS', unit: 'U3', phase: 'A', distribMedocs: true, patternOffset: 0 },
+  { id: 'u3-mehdi-kaci', firstName: 'Mehdi', lastName: 'Kaci', role: 'AES', unit: 'U3', phase: 'B', patternOffset: 1 },
+  { id: 'u3-manon-lefevre', firstName: 'Manon', lastName: 'Lefèvre', role: 'AMP', unit: 'U3', phase: 'A', patternOffset: 2 },
+  { id: 'u3-david-nguyen', firstName: 'David', lastName: 'Nguyen', role: 'AS', unit: 'U3', phase: 'B', patternOffset: 3 },
 
-  // Nuit & Transversal (2 pros)
-  { id: 'nuit-omar-sy', firstName: 'Omar', lastName: 'Sy', role: 'Veilleur de nuit', unit: 'NUIT', patternOffset: 0, isNight: true },
-  { id: 'trans-sophie-martin', firstName: 'Sophie', lastName: 'Martin', role: 'IDE Coordinatrice', unit: 'TRANSVERSAL', patternOffset: 0, isTransversal: true },
+  // Vacataires / Remplacements
+  { id: 'vac-sofia-benali', firstName: 'Sofia', lastName: 'Benali', role: 'Vacataire AS', unit: 'VAC', phase: null, isVacataire: true, patternOffset: 0 },
+  { id: 'vac-adam-toure', firstName: 'Adam', lastName: 'Touré', role: 'Vacataire AES', unit: 'VAC', phase: null, isVacataire: true, patternOffset: 1 },
 ];
 
-// Cycles de 14 jours réalistes basés sur les amplitudes MAS réelles
-const DAY_CYCLES_6: string[][] = [
-  ['7h-14h30', '7h-14h30', '11h-21h30', 'RH', 'RH', '9h-21h30', '9h-21h30', 'RH', 'RH', '11h-21h30', '7h-14h30', '7h-14h30', 'RH', 'RH'],
-  ['11h-21h30', '11h-21h30', 'RH', '7h-14h30', '11h-21h30', 'RH', 'RH', '9h15-21h00', '7h-14h30', 'RH', '11h-21h30', '9h15-21h00', 'RH', 'RH'],
-  ['RH', '9h15-21h00', '7h-14h30', '11h-21h30', 'RH', 'RH', '11h-21h30', '7h-14h30', '11h-21h30', '7h-14h30', 'RH', 'RH', '9h-21h30', '9h-21h30'],
-  ['9h15-21h00', 'RH', '9h15-21h00', 'RH', '7h-14h30', '7h-14h30', '7h-14h30', 'RH', '9h15-21h00', '9h15-21h00', 'RH', '11h-21h30', 'RH', 'RH'],
-  ['7h-14h30', '8h-15h30', 'RH', '9h15-21h00', '9h15-21h00', 'RH', 'RH', '11h-21h30', '7h-14h30', 'RH', '8h-15h30', '7h-14h30', '11h-21h30', '11h-21h30'],
-  ['8h-15h30', '7h-14h30', '14h-21h30', '14h-21h30', 'RH', '11h-21h30', 'RH', '7h-14h30', 'RH', '14h-21h30', '9h15-21h00', 'RH', '7h-14h30', '7h-14h30'],
-];
-
-const NIGHT_CYCLE = ['21h-07h', '21h-07h', 'RH', 'RH', '21h-07h', '21h-07h', '21h-07h', 'RH', 'RH', '21h-07h', '21h-07h', 'RH', 'RH', '21h-07h'];
-const TRANS_CYCLE = ['8h-15h30', '9h15-21h00', '8h-15h30', '8h-15h30', '7h-14h30', 'RH', 'RH', '8h-15h30', '8h-15h30', '9h15-21h00', '8h-15h30', '7h-14h30', 'RH', 'RH'];
-
-const SAMPLE_NOTES = [
-  'Relève pluridisciplinaire à 14h15',
-  'Synthèse projet personnalisé à 14h00',
-  'Accompagnement rendez-vous médical',
-  'Atelier sensoriel & médiation animale',
-  'Vérification transmissions NetVie',
-  'Sortie extérieure avec 3 résidents',
+const UNIT_CYCLES: string[][] = [
+  ['M1', 'M1', 'M2', 'RH', 'RH', 'M2', 'M2', 'NT', 'RH', 'M3', 'M1', 'M1', 'RH', 'NT'],
+  ['M2', 'M2', 'RH', 'M1', 'M3', 'RH', 'RH', 'M2', 'M1', 'NT', 'M3', 'M2', 'RH', 'RH'],
+  ['RH', 'M3', 'M1', 'M2', 'NT', 'RH', 'M3', 'M1', 'M2', 'M1', 'RH', 'RH', 'M2', 'M2'],
+  ['M3', 'RH', 'M2', 'NT', 'M1', 'M1', 'M1', 'RH', 'M3', 'M2', 'RH', 'M3', 'NT', 'RH'],
 ];
 
 function findRule(code: string, rules: ShiftRule[]): ShiftRule | undefined {
-  return rules.find((r) => r.code.toLowerCase() === code.toLowerCase());
-}
-
-function buildEntryFromRule(
-  dateKey: string,
-  unit: UnitId,
-  rule: ShiftRule,
-  netVieGroup: NetVieGroup,
-  note?: string
-): DayEntry {
-  const isWork = rule.category === 'work' || rule.category === 'training';
-  let pauseStart = rule.pauseStart || undefined;
-  let pauseEnd = rule.pauseEnd || undefined;
-  let pauseStaggered = false;
-
-  if (
-    isWork &&
-    netVieGroup === 'B' &&
-    pauseStart &&
-    pauseEnd &&
-    rule.groupBPauseOffsetMinutes &&
-    rule.groupBPauseOffsetMinutes > 0
-  ) {
-    const shifted = shiftTimeRange(pauseStart, pauseEnd, rule.groupBPauseOffsetMinutes);
-    pauseStart = shifted.start;
-    pauseEnd = shifted.end;
-    pauseStaggered = true;
-  }
-
-  const rawParts: string[] = [];
-  if (isWork && (unit === 'M1' || unit === 'M2' || unit === 'M3')) {
-    rawParts.push(unit);
-    if (netVieGroup) rawParts.push(netVieGroup);
-  }
-  rawParts.push(rule.code);
-  if (note) rawParts.push(`(${note})`);
-
-  return {
-    date: dateKey,
-    rawValue: rawParts.join(' '),
-    category: rule.category,
-    shiftCode: rule.code,
-    label: rule.label,
-    startTime: rule.startTime || undefined,
-    endTime: rule.endTime || undefined,
-    pauseStart,
-    pauseEnd,
-    pauseMinutes: rule.pauseMinutes || undefined,
-    netHours: rule.netHours,
-    grossHours: rule.grossHours,
-    unit,
-    netVieGroup: isWork && (unit === 'M1' || unit === 'M2' || unit === 'M3') ? netVieGroup : null,
-    pauseStaggeredWithBinome: pauseStaggered,
-    note,
-  };
+  return rules.find((r) => r.code.toUpperCase() === code.toUpperCase());
 }
 
 /**
- * Génère de façon déterministe un planning de démonstration annuel complet (12 mois)
- * avec attribution cohérente des mentions NetVie A et B sur M1, M2, M3.
+ * Génère de façon déterministe un planning de démonstration annuel fidèle au vrai format
+ * `PLANNING AS JOUR 2027.xlsx` (`U1`, `U2`, `U3`, `Vacataires`, `M1=07h-16h`, `M2=08h-20h`, `M3=09h30-21h30`, `Pause A/B`).
  */
-export function generateDemoPlanning(year = 2026, rules: ShiftRule[] = DEFAULT_SHIFT_RULES): PlanningDataset {
+export function generateDemoPlanning(year = 2027, rules: ShiftRule[] = DEFAULT_SHIFT_RULES): PlanningDataset {
   const professionals: Professional[] = DEMO_PROS.map((seed) => ({
     id: seed.id,
     fullName: `${seed.firstName} ${seed.lastName}`,
@@ -133,92 +61,133 @@ export function generateDemoPlanning(year = 2026, rules: ShiftRule[] = DEFAULT_S
     lastName: seed.lastName,
     role: seed.role,
     defaultUnit: seed.unit,
+    defaultPhase: seed.phase,
+    distribMedocs: seed.distribMedocs,
+    isVacataire: seed.isVacataire,
+    contractTag: seed.isVacataire ? 'Vacataire' : undefined,
     entries: {},
   }));
 
   const startEpoch = new Date(year, 0, 1, 12, 0, 0, 0).getTime();
 
-  // Générer sur les 12 mois de l'année + janvier de l'année suivante pour fluidité fin d'année
-  const monthsToGenerate: Array<{ y: number; m: number }> = [];
-  for (let m = 1; m <= 12; m++) {
-    monthsToGenerate.push({ y: year, m });
-  }
-  monthsToGenerate.push({ y: year + 1, m: 1 });
+  const monthsToGen: Array<{ y: number; m: number }> = [];
+  for (let m = 1; m <= 12; m++) monthsToGen.push({ y: year, m });
+  if (year > 2020) monthsToGen.unshift({ y: year - 1, m: 12 }); // inclure déc. 2026 pour la date actuelle
 
-  for (const { y, m } of monthsToGenerate) {
+  for (const { y, m } of monthsToGen) {
     const dim = getDaysInMonth(y, m);
     for (let d = 1; d <= dim; d++) {
       const dt = new Date(y, m - 1, d, 12, 0, 0, 0);
       const dateKey = toDateKey(dt);
       const dayIndex = Math.floor((dt.getTime() - startEpoch) / 86400000);
-
-      // Par unité, on affecte en alternance A puis B parmi les présents pour garantir la couverture NetVie
-      const unitCounters: Record<string, number> = { M1: 0, M2: 0, M3: 0 };
+      const cycleIdx = ((dayIndex % 14) + 14) % 14;
 
       DEMO_PROS.forEach((seed, proIdx) => {
         const pro = professionals[proIdx];
-        const cycleIdx = ((dayIndex % 14) + 14) % 14;
-        let code = 'RH';
 
-        if (seed.isNight) {
-          code = NIGHT_CYCLE[cycleIdx];
-        } else if (seed.isTransversal) {
-          code = TRANS_CYCLE[cycleIdx];
-        } else {
-          code = DAY_CYCLES_6[seed.patternOffset % DAY_CYCLES_6.length][cycleIdx];
+        if (seed.isVacataire) {
+          // Quelques remplacements réalistes sur U1 / U2 / U3 (ex: "U1 M1 F", "U2 M2 MT", "U3 M3")
+          const hit = (Math.abs(dayIndex) + proIdx * 3) % 5 === 0;
+          if (!hit) return;
+          const targetUnit: UnitId = (['U1', 'U2', 'U3'] as const)[(((dayIndex + proIdx) % 3) + 3) % 3];
+          const shiftCode = (['M1', 'M2', 'M3'] as const)[(((dayIndex + proIdx * 2) % 3) + 3) % 3];
+          const motif =
+            (Math.abs(dayIndex) + proIdx) % 15 === 0
+              ? 'F'
+              : (Math.abs(dayIndex) + proIdx) % 10 === 0
+              ? 'MT'
+              : undefined;
+          const rule = findRule(shiftCode, rules) ?? DEFAULT_SHIFT_RULES[0];
+          const rawValue = motif ? `${targetUnit} ${shiftCode} ${motif}` : `${targetUnit} ${shiftCode}`;
+          const entry: DayEntry = {
+            date: dateKey,
+            rawValue,
+            category: motif === 'F' ? 'training' : 'work',
+            shiftCode: motif ? `${shiftCode} ${motif}` : shiftCode,
+            baseShiftCode: shiftCode,
+            motifCode: motif,
+            motifLabel: motif ? MOTIF_LABELS[motif] : undefined,
+            label: motif ? `${rule.label} · ${MOTIF_LABELS[motif]}` : rule.label,
+            startTime: rule.startTime || undefined,
+            endTime: rule.endTime || undefined,
+            pauseStart: rule.pauseStart || undefined,
+            pauseEnd: rule.pauseEnd || undefined,
+            pauseMinutes: rule.pauseMinutes || undefined,
+            netHours: rule.netHours,
+            grossHours: rule.grossHours,
+            unit: targetUnit,
+            netVieGroup: null,
+            isReplacement: true,
+          };
+          pro.entries[dateKey] = entry;
+          return;
         }
 
-        // Quelques congés / formations réalistes et déterministes
-        if (m === 8 && d >= 3 && d <= 16 && (proIdx === 0 || proIdx === 6 || proIdx === 12)) {
-          code = 'CA';
-        } else if (m === 4 && d >= 13 && d <= 17 && (proIdx === 2 || proIdx === 8)) {
-          code = 'CT';
-        } else if (m === 12 && d >= 21 && d <= 24 && proIdx === 3) {
-          code = 'CA';
-        } else if (m === 12 && d === 29 && proIdx === 1) {
-          code = 'RTT';
-        } else if (d === 15 && m % 3 === 0 && proIdx === 4) {
-          code = 'F';
-        } else if (m === 12 && d === 28 && proIdx === 14) {
-          code = 'F';
+        let code = UNIT_CYCLES[seed.patternOffset % UNIT_CYCLES.length][cycleIdx];
+        let motif: string | undefined;
+
+        if (m === 8 && d >= 3 && d <= 14 && proIdx % 4 === 0) {
+          motif = 'CP';
+        } else if (m === 1 && d === 6 && proIdx === 1) {
+          motif = 'F';
+        } else if (m === 12 && d === 28 && proIdx === 0) {
+          motif = 'MT';
+        } else if (m === 1 && d === 12 && proIdx === 5) {
+          motif = 'RCF';
         }
 
-        // Fallback au cas où une règle aurait été modifiée
-        const rule =
-          findRule(code, rules) ||
-          findRule('7h-14h30', rules) ||
-          DEFAULT_SHIFT_RULES[0];
+        const rule = findRule(code, rules) ?? DEFAULT_SHIFT_RULES[0];
+        const isWorkBase = rule.category === 'work';
 
-        let group: NetVieGroup = null;
-        if (
-          rule.category === 'work' &&
-          (seed.unit === 'M1' || seed.unit === 'M2' || seed.unit === 'M3')
-        ) {
-          // Alternance hebdomadaire pour plus de réalisme + équilibre A/B quotidien
-          const weekFlip = Math.floor(dayIndex / 7) % 2;
-          const idxInUnit = unitCounters[seed.unit] ?? 0;
-          group = (idxInUnit + weekFlip) % 2 === 0 ? 'A' : 'B';
-          unitCounters[seed.unit] = idxInUnit + 1;
+        if (motif && (motif === 'CP' || motif === 'RCF')) {
+          pro.entries[dateKey] = {
+            date: dateKey,
+            rawValue: isWorkBase ? `${code} ${motif}` : motif,
+            category: motif === 'CP' ? 'leave' : 'rest',
+            shiftCode: isWorkBase ? `${code} ${motif}` : motif,
+            baseShiftCode: isWorkBase ? code : undefined,
+            motifCode: motif,
+            motifLabel: MOTIF_LABELS[motif],
+            label: MOTIF_LABELS[motif],
+            netHours: 0,
+            grossHours: 0,
+            unit: seed.unit,
+            netVieGroup: null,
+          };
+          return;
         }
 
-        let note: string | undefined;
-        if (rule.category === 'work' && ((dayIndex + proIdx * 5) % 13 === 0)) {
-          note = SAMPLE_NOTES[(dayIndex + proIdx) % SAMPLE_NOTES.length];
-        }
-
-        pro.entries[dateKey] = buildEntryFromRule(dateKey, seed.unit, rule, group, note);
+        pro.entries[dateKey] = {
+          date: dateKey,
+          rawValue: motif && isWorkBase ? `${code} ${motif}` : code,
+          category: motif === 'F' ? 'training' : rule.category,
+          shiftCode: motif && isWorkBase ? `${code} ${motif}` : code,
+          baseShiftCode: isWorkBase ? code : undefined,
+          motifCode: isWorkBase ? motif : undefined,
+          motifLabel: motif && isWorkBase ? MOTIF_LABELS[motif] : undefined,
+          label: motif && isWorkBase ? `${rule.label} · ${MOTIF_LABELS[motif]}` : rule.label,
+          startTime: rule.startTime || undefined,
+          endTime: rule.endTime || undefined,
+          pauseStart: rule.pauseStart || undefined,
+          pauseEnd: rule.pauseEnd || undefined,
+          pauseMinutes: rule.pauseMinutes || undefined,
+          netHours: rule.netHours,
+          grossHours: rule.grossHours,
+          unit: seed.unit,
+          netVieGroup: isWorkBase ? seed.phase : null,
+        };
       });
     }
   }
 
   return {
-    sourceId: 'demo-mas-2026',
+    sourceId: 'demo-mas-2027',
     year,
-    title: `Planning MAS ${year} (Démo réaliste)`,
+    title: `PLANNING AS JOUR ${year} (Démo)`,
     updatedAt: new Date().toISOString(),
     origin: 'demo',
     professionals,
     availableMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-    sheetNames: ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'],
+    sheetNames: ['JAN', 'FEV', 'MARS', 'AVRIL', 'MAI', 'JUIN', 'JUIL', 'AOUT', 'SEPTEMBRE', 'OCT', 'Nov', 'DEC'],
   };
 }

@@ -7,6 +7,7 @@ interface TopBarProps {
   activeSource: SharePointSource | undefined;
   theme: ThemeMode;
   isSyncing: boolean;
+  liveSyncActive: boolean;
   onToggleTheme: () => void;
   onQuickSync: () => void;
   onOpenSharePoint: () => void;
@@ -17,12 +18,21 @@ export function TopBar({
   activeSource,
   theme,
   isSyncing,
+  liveSyncActive,
   onToggleTheme,
   onQuickSync,
   onOpenSharePoint,
 }: TopBarProps) {
+  const syncedTime = activeSource?.lastSyncedAt
+    ? new Date(activeSource.lastSyncedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    : null;
+
   const originLabel =
-    dataset.origin === 'sharepoint'
+    dataset.origin === 'sharepoint' && liveSyncActive
+      ? syncedTime
+        ? `Live · MAJ ${syncedTime}`
+        : `Live · ${dataset.year}`
+      : dataset.origin === 'sharepoint'
       ? `SharePoint · ${dataset.year}`
       : dataset.origin === 'excel'
       ? `Excel · ${dataset.year}`
@@ -40,10 +50,14 @@ export function TopBar({
             type="button"
             className="source-pill-btn pressable"
             onClick={onOpenSharePoint}
-            title="Configurer la source SharePoint"
+            title="Configurer la source SharePoint & Live Sync"
           >
-            <span className={`source-dot ${dataset.origin}`} aria-hidden="true" />
-            <span>{originLabel}</span>
+            {dataset.origin === 'sharepoint' && liveSyncActive ? (
+              <span className="live-dot" aria-hidden="true" />
+            ) : (
+              <span className={`source-dot ${dataset.origin}`} aria-hidden="true" />
+            )}
+            <span className="tabular-nums">{originLabel}</span>
           </button>
         </div>
       </div>
@@ -54,7 +68,7 @@ export function TopBar({
           className={`icon-btn pressable pressable-hover ${isSyncing ? 'spinning' : ''}`}
           onClick={onQuickSync}
           aria-label="Synchroniser depuis SharePoint"
-          title="Synchroniser depuis SharePoint"
+          title="Synchroniser maintenant"
         >
           <RefreshCw size={17} />
         </button>

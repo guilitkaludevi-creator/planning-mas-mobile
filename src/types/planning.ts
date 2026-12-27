@@ -1,8 +1,8 @@
-export type UnitId = 'M1' | 'M2' | 'M3' | 'NUIT' | 'TRANSVERSAL' | string;
+export type UnitId = 'U1' | 'U2' | 'U3' | 'VAC' | 'CDD' | 'STAGIAIRE' | 'A_REMPLACER' | 'HUBLO' | string;
 
 export type NetVieGroup = 'A' | 'B' | null;
 
-export type ShiftCategory = 'work' | 'rest' | 'leave' | 'training' | 'absence' | 'unknown';
+export type ShiftCategory = 'work' | 'rest' | 'leave' | 'training' | 'absence' | 'vacant' | 'unknown';
 
 export type AppTab = 'day' | 'week' | 'month' | 'sharepoint';
 
@@ -17,7 +17,7 @@ export interface ShiftRule {
   netHours: number;
   grossHours: number;
   category: ShiftCategory;
-  /** Décalage en minutes appliqué automatiquement si Groupe B (continuité auprès des résidents) */
+  /** Décalage éventuel en minutes appliqué si Groupe B (0 par défaut selon la légende 2027) */
   groupBPauseOffsetMinutes?: number;
 }
 
@@ -25,7 +25,10 @@ export interface DayEntry {
   date: string; // YYYY-MM-DD (temps local)
   rawValue: string;
   category: ShiftCategory;
-  shiftCode: string;
+  shiftCode: string; // Ex: M1, M2, M3, RH, NT, CP, AM...
+  baseShiftCode?: string; // Ex: M1 quand la cellule vaut "U3 M1 RCF" ou "M1 CP"
+  motifCode?: string; // Ex: MT, AM, F, ABS, RCF, CP, PV, HS, TR, EF, EM
+  motifLabel?: string; // Libellé humain du motif (ex: "Mi-temps", "Formation")
   label: string;
   startTime?: string;
   endTime?: string;
@@ -37,6 +40,7 @@ export interface DayEntry {
   unit: UnitId;
   netVieGroup: NetVieGroup;
   pauseStaggeredWithBinome?: boolean;
+  isReplacement?: boolean;
   note?: string;
 }
 
@@ -47,6 +51,14 @@ export interface Professional {
   lastName: string;
   role: string;
   defaultUnit: UnitId;
+  /** Phase / Groupe Pause & NetVie (A ou B) lu dans la colonne D ("Pause : A/B") */
+  defaultPhase?: NetVieGroup;
+  /** Indique si la ligne appartient au bloc Remplacements / Vacataires */
+  isVacataire?: boolean;
+  /** Indique si la colonne DISTRIB MEDOCS vaut "OUI" */
+  distribMedocs?: boolean;
+  /** Sous-catégorie éventuelle (CDD, Stagiaire, Poste vacant, Hublo, À remplacer) */
+  contractTag?: string;
   entries: Record<string, DayEntry>;
 }
 

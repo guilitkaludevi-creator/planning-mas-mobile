@@ -33,6 +33,8 @@ interface SharePointSheetProps {
   shiftRules: ShiftRule[];
   mappingConfig: ParserMappingConfig;
   isSyncing: boolean;
+  liveSyncEnabled: boolean;
+  onToggleLiveSync: (enabled: boolean) => void;
   onAddSource: (source: Omit<SharePointSource, 'id'>) => void;
   onSelectSource: (sourceId: string) => void;
   onDeleteSource: (sourceId: string) => void;
@@ -58,6 +60,8 @@ export function SharePointSheet({
   shiftRules,
   mappingConfig,
   isSyncing,
+  liveSyncEnabled,
+  onToggleLiveSync,
   onAddSource,
   onSelectSource,
   onDeleteSource,
@@ -184,6 +188,29 @@ export function SharePointSheet({
         <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
           Ajoutez un nouveau lien SharePoint dès qu’une nouvelle année commence et basculez entre vos plannings en un tap.
         </p>
+
+        <label
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 9,
+            padding: '10px 12px',
+            borderRadius: 14,
+            background: 'var(--glass-bg-subtle)',
+            border: '1px solid var(--glass-border-subtle)',
+            fontSize: 12.5,
+            fontWeight: 700,
+            color: 'var(--ink-primary)',
+            cursor: 'pointer',
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={liveSyncEnabled}
+            onChange={(e) => onToggleLiveSync(e.target.checked)}
+          />
+          <span>Mise à jour automatique en live (toutes les 60 s & au retour sur l’app)</span>
+        </label>
 
         {showAddForm && (
           <form onSubmit={handleAddSubmit} className="sp-source-card form-grid" style={{ borderColor: 'var(--accent)' }}>

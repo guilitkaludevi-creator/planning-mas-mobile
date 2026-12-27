@@ -18,7 +18,7 @@ import {
   getTodayKey,
   parseTimeToMinutes,
 } from '../utils/dateUtils';
-import { NetVieBadge, UnitBadge } from './NetVieBadges';
+import { MedocBadge, NetVieBadge, ShiftCodePill, UnitBadge, VacataireBadge } from './NetVieBadges';
 import type { ViewScope } from './ProSearchBar';
 
 interface DayViewProps {
@@ -68,10 +68,11 @@ export function DayView({
 
   const entry: DayEntry | undefined = selectedPro?.entries[selectedDate];
 
-  // Coéquipiers présents sur la même unité ce jour-là
+  // Coéquipiers + vacataires affectés sur la même unité ce jour-là
   const teammates = useMemo(() => {
     if (!selectedPro || !entry) return [];
     const targetUnit = entry.unit || selectedPro.defaultUnit;
+    if (targetUnit === 'VAC') return [];
     return professionals
       .filter((p) => p.id !== selectedPro.id)
       .map((p) => ({ pro: p, dayEntry: p.entries[selectedDate] }))
@@ -82,6 +83,9 @@ export function DayView({
           (item.dayEntry.category === 'work' || item.dayEntry.category === 'training')
       )
       .sort((a, b) => {
+        if (Boolean(a.pro.isVacataire) !== Boolean(b.pro.isVacataire)) {
+          return a.pro.isVacataire ? 1 : -1;
+        }
         const ga = a.dayEntry.netVieGroup ?? 'Z';
         const gb = b.dayEntry.netVieGroup ?? 'Z';
         if (ga !== gb) return ga.localeCompare(gb);
@@ -89,7 +93,7 @@ export function DayView({
       });
   }, [professionals, selectedPro, entry, selectedDate]);
 
-  // Prochains repères : demain + prochain RH/repos
+  // Prochains repères : demain + prochain RH / NT / CP
   const landmarks = useMemo(() => {
     if (!selectedPro) return { tomorrow: undefined, nextRestKey: null as string | null, nextRestEntry: undefined };
     const tomorrowKey = addDays(selectedDate, 1);
@@ -109,18 +113,26 @@ export function DayView({
     return { tomorrow, nextRestKey, nextRestEntry };
   }, [selectedPro, selectedDate]);
 
-  // Groupes équipe par unité pour le mode "Toute l'équipe"
+  // Groupes équipe par unité (incluant le filtre dédié "Vacataires")
   const teamGroups = useMemo(() => {
     const map = new Map<UnitId, Array<{ pro: Professional; dayEntry: DayEntry }>>();
     for (const pro of professionals) {
       const e = pro.entries[selectedDate];
       if (!e) continue;
-      if (unitFilter !== 'ALL' && e.unit !== unitFilter) continue;
-      if (netVieFilter !== 'ALL' && e.netVieGroup !== netVieFilter) continue;
       if (e.category !== 'work' && e.category !== 'training') continue;
-      const list = map.get(e.unit) ?? [];
+
+      if (unitFilter === 'VAC') {
+        if (!pro.isVacataire && pro.defaultUnit !== 'VAC') continue;
+      } else if (unitFilter !== 'ALL') {
+        if (e.unit !== unitFilter) continue;
+      }
+
+      if (netVieFilter !== 'ALL' && e.netVieGroup !== netVieFilter) continue;
+
+      const groupKey: UnitId = unitFilter === 'VAC' ? 'VAC' : e.unit;
+      const list = map.get(groupKey) ?? [];
       list.push({ pro, dayEntry: e });
-      map.set(e.unit, list);
+      map.set(groupKey, list);
     }
 
     const keys = Array.from(map.keys()).sort((a, b) => {
@@ -135,6 +147,9 @@ export function DayView({
     return keys.map((unit) => ({
       unit,
       items: (map.get(unit) ?? []).sort((a, b) => {
+        if (Boolean(a.pro.isVacataire) !== Boolean(b.pro.isVacataire)) {
+          return a.pro.isVacataire ? 1 : -1;
+        }
         const ga = a.dayEntry.netVieGroup ?? 'Z';
         const gb = b.dayEntry.netVieGroup ?? 'Z';
         if (ga !== gb) return ga.localeCompare(gb);
@@ -186,14 +201,16 @@ export function DayView({
           <div className="section-header">
             <h2 className="section-title">
               <Users size={16} />
-              Équipe présente
+              {unitFilter === 'VAC' ? 'Vacataires / Remplacements' : 'Équipe présente'}
             </h2>
-            <span className="section-count tabular-nums">{totalPresent} pro{totalPresent > 1 ? 's' : ''}</span>
+            <span className="section-count tabular-nums">
+              {totalPresent} pro{totalPresent > 1 ? 's' : ''}
+            </span>
           </div>
           {teamGroups.length === 0 ? (
             <div className="empty-state">
               <span style={{ fontWeight: 700 }}>Aucun professionnel présent pour ce filtre.</span>
-              <span style={{ fontSize: 12.5 }}>Essayez un autre jour ou retirez le filtre NetVie/Unité.</span>
+              <span style={{ fontSize: 12.5 }}>Essayez un autre jour ou retirez le filtre Unité / Pause A-B.</span>
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -226,9 +243,17 @@ export function DayView({
                         <div className="mate-info">
                           <div className="mate-name-line">
                             <span className="mate-name">{pro.fullName}</span>
+                            <ShiftCodePill code={dayEntry.shiftCode} />
                             <NetVieBadge group={dayEntry.netVieGroup} withLabel={false} />
+                            {pro.isVacataire && <VacataireBadge />}
+                            {unitFilter === 'VAC' && dayEntry.unit !== 'VAC' && (
+                              <UnitBadge unit={dayEntry.unit} />
+                            )}
                           </div>
-                          <span className="mate-role">{pro.role}</span>
+                          <span className="mate-role" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span>{pro.role}</span>
+                            {pro.distribMedocs && <MedocBadge />}
+                          </span>
                         </div>
                         <div className="mate-right tabular-nums">
                           <span className="mate-time">
@@ -269,13 +294,12 @@ export function DayView({
   }
 
   const isWork = entry && (entry.category === 'work' || entry.category === 'training');
-  const isMUnit = entry && (entry.unit === 'M1' || entry.unit === 'M2' || entry.unit === 'M3');
   const toneClass =
     entry?.category === 'rest'
       ? 'tone-rest'
       : entry?.category === 'leave'
       ? 'tone-leave'
-      : entry?.category === 'absence'
+      : entry?.category === 'absence' || entry?.category === 'vacant'
       ? 'tone-absence'
       : '';
   const pauseSlice = entry ? getPauseSliceStyle(entry) : null;
@@ -289,7 +313,11 @@ export function DayView({
         <div className="hero-header">
           <div>
             <h2 className="hero-pro-name">{selectedPro.fullName}</h2>
-            <div className="hero-pro-role">{selectedPro.role}</div>
+            <div className="hero-pro-role" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+              <span>{selectedPro.role}</span>
+              {selectedPro.isVacataire && <VacataireBadge />}
+              {selectedPro.distribMedocs && <MedocBadge />}
+            </div>
           </div>
           <UnitBadge unit={entry?.unit || selectedPro.defaultUnit} />
         </div>
@@ -297,19 +325,22 @@ export function DayView({
         {!entry ? (
           <div className="hero-time-block">
             <span className="hero-status-label" style={{ color: 'var(--ink-muted)' }}>
-              Non renseigné
+              {selectedPro.isVacataire ? 'Aucun remplacement prévu' : 'Non renseigné'}
             </span>
             <div className="hero-time-range" style={{ fontSize: 28 }}>
               Aucune entrée
             </div>
-            <div className="hero-time-sub">Pas de horaire trouvé pour cette date dans le planning actif.</div>
+            <div className="hero-time-sub">Pas de poste renseigné pour cette date dans le planning.</div>
           </div>
         ) : isWork ? (
           <>
             <div className="hero-time-block">
-              <span className="hero-status-label">
-                {entry.category === 'training' ? 'Formation' : entry.label}
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <ShiftCodePill code={entry.shiftCode} />
+                <span className="hero-status-label">
+                  {entry.category === 'training' ? 'Formation' : entry.label}
+                </span>
+              </div>
               <div className="hero-time-range tabular-nums">
                 {entry.startTime && entry.endTime ? (
                   <>
@@ -322,7 +353,7 @@ export function DayView({
               <div className="hero-time-sub tabular-nums">
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <Clock size={14} />
-                  {entry.netHours > 0 ? `${formatHoursFR(entry.netHours)} net` : entry.shiftCode}
+                  {entry.netHours > 0 ? `${formatHoursFR(entry.netHours)} net` : entry.label}
                 </span>
                 {entry.grossHours > 0 && entry.grossHours !== entry.netHours && (
                   <span style={{ opacity: 0.72 }}>· {formatHoursFR(entry.grossHours)} d’amplitude</span>
@@ -330,15 +361,15 @@ export function DayView({
               </div>
             </div>
 
-            {/* Mention A / B centrale pour M1 / M2 / M3 (filtrage NetVie) */}
-            {isMUnit && entry.netVieGroup && (
+            {/* Mention A / B (Col D : Pause / NetVie) */}
+            {entry.netVieGroup && (
               <div className={`netvie-highlight ${entry.netVieGroup === 'B' ? 'group-b' : 'group-a'}`}>
                 <div className="netvie-highlight-text">
                   <span className="netvie-highlight-title">
-                    {entry.unit} · Mention {entry.netVieGroup} (Filtrage NetVie)
+                    {entry.baseShiftCode || entry.shiftCode} · Mention {entry.netVieGroup} (Pause / NetVie)
                   </span>
                   <span className="netvie-highlight-sub">
-                    Prise en charge résidents — Groupe {entry.netVieGroup}
+                    {UNIT_LABELS[entry.unit] ?? entry.unit} — Groupe {entry.netVieGroup} (prise en charge résidents)
                   </span>
                 </div>
                 <div className="netvie-letter-orb" aria-label={`Groupe ${entry.netVieGroup}`}>
@@ -365,8 +396,8 @@ export function DayView({
                   {entry.pauseMinutes && (
                     <span className="pause-duration-pill tabular-nums">{entry.pauseMinutes} min</span>
                   )}
-                  {entry.pauseStaggeredWithBinome && (
-                    <span className="pause-stagger-note">Décalée binôme A/B</span>
+                  {entry.isReplacement && (
+                    <span className="pause-stagger-note">Remplacement {entry.unit}</span>
                   )}
                 </div>
               </div>
@@ -380,7 +411,7 @@ export function DayView({
                   {pauseSlice && <div className="timeline-pause-slice" style={pauseSlice} />}
                 </div>
                 <div className="timeline-labels tabular-nums">
-                  <span>Prise de poste {entry.startTime}</span>
+                  <span>Début {entry.startTime}</span>
                   {entry.pauseStart && <span style={{ color: '#b45309' }}>Pause {entry.pauseStart}</span>}
                   <span>Fin {entry.endTime}</span>
                 </div>
@@ -414,7 +445,9 @@ export function DayView({
             </div>
             <div className="hero-time-sub">
               {entry.category === 'rest'
-                ? 'Profitez bien de votre temps de repos.'
+                ? 'Temps de repos / non travaillé.'
+                : entry.category === 'vacant'
+                ? 'Poste vacant signalé dans le planning.'
                 : 'Absence enregistrée dans le planning.'}
             </div>
             {entry.note && (
@@ -427,15 +460,17 @@ export function DayView({
         )}
       </article>
 
-      {/* Coéquipiers sur la même unité */}
+      {/* Coéquipiers & vacataires sur la même unité */}
       {isWork && teammates.length > 0 && (
         <section className="glass-card section-card">
           <div className="section-header">
             <h3 className="section-title">
               <Users size={15} />
-              Binôme & équipe sur {entry.unit}
+              Équipe sur {UNIT_LABELS[entry.unit] ?? entry.unit}
             </h3>
-            <span className="section-count tabular-nums">{teammates.length} présent{teammates.length > 1 ? 's' : ''}</span>
+            <span className="section-count tabular-nums">
+              {teammates.length} présent{teammates.length > 1 ? 's' : ''}
+            </span>
           </div>
           <div className="mate-list">
             {teammates.map(({ pro, dayEntry }) => (
@@ -448,9 +483,14 @@ export function DayView({
                 <div className="mate-info">
                   <div className="mate-name-line">
                     <span className="mate-name">{pro.fullName}</span>
+                    <ShiftCodePill code={dayEntry.shiftCode} />
                     <NetVieBadge group={dayEntry.netVieGroup} withLabel={false} />
+                    {pro.isVacataire && <VacataireBadge />}
                   </div>
-                  <span className="mate-role">{pro.role}</span>
+                  <span className="mate-role" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span>{pro.role}</span>
+                    {pro.distribMedocs && <MedocBadge />}
+                  </span>
                 </div>
                 <div className="mate-right tabular-nums">
                   <span className="mate-time">
@@ -489,7 +529,7 @@ export function DayView({
             <span className="landmark-val tabular-nums">
               {landmarks.tomorrow
                 ? landmarks.tomorrow.startTime && landmarks.tomorrow.endTime
-                  ? `${landmarks.tomorrow.startTime} – ${landmarks.tomorrow.endTime}`
+                  ? `${landmarks.tomorrow.shiftCode} · ${landmarks.tomorrow.startTime}`
                   : landmarks.tomorrow.label
                 : 'Non renseigné'}
             </span>

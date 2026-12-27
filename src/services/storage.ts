@@ -13,14 +13,15 @@ import {
 } from '../data/defaultConfig';
 
 const KEYS = {
-  sources: 'planning_mas_sources_v1',
-  activeSourceId: 'planning_mas_active_source_v1',
-  dataset: 'planning_mas_dataset_v1',
+  sources: 'planning_mas_sources_v2',
+  activeSourceId: 'planning_mas_active_source_v2',
+  dataset: 'planning_mas_dataset_v2',
   pinnedProId: 'planning_mas_pinned_pro_v1',
   azureConfig: 'planning_mas_azure_config_v1',
-  shiftRules: 'planning_mas_shift_rules_v1',
-  mappingConfig: 'planning_mas_mapping_config_v1',
+  shiftRules: 'planning_mas_shift_rules_v2',
+  mappingConfig: 'planning_mas_mapping_config_v2',
   theme: 'planning_mas_theme_v1',
+  liveSync: 'planning_mas_live_sync_v1',
 } as const;
 
 function safeGet<T>(key: string, fallback: T): T {
@@ -45,10 +46,21 @@ function safeSet(key: string, value: unknown): boolean {
 
 export function loadSources(): SharePointSource[] {
   const saved = safeGet<SharePointSource[]>(KEYS.sources, []);
-  if (!Array.isArray(saved) || saved.length === 0) {
-    return DEFAULT_SOURCES;
+  if (Array.isArray(saved) && saved.length > 0) {
+    return saved;
   }
-  return saved;
+  // Migrer si l'utilisateur avait déjà enregistré une URL directe Power Automate en v1
+  const legacy = safeGet<SharePointSource[]>('planning_mas_sources_v1', []);
+  if (Array.isArray(legacy) && legacy.length > 0) {
+    const migrated = legacy.map((s) =>
+      s.isDefault
+        ? { ...DEFAULT_SOURCES[0], directSyncUrl: s.directSyncUrl, lastSyncedAt: s.lastSyncedAt }
+        : s
+    );
+    safeSet(KEYS.sources, migrated);
+    return migrated;
+  }
+  return DEFAULT_SOURCES;
 }
 
 export function saveSources(sources: SharePointSource[]): void {
@@ -143,4 +155,12 @@ export function loadTheme(): ThemeMode {
 
 export function saveTheme(mode: ThemeMode): void {
   safeSet(KEYS.theme, mode);
+}
+
+export function loadLiveSyncEnabled(): boolean {
+  return safeGet<boolean>(KEYS.liveSync, true);
+}
+
+export function saveLiveSyncEnabled(enabled: boolean): void {
+  safeSet(KEYS.liveSync, enabled);
 }
