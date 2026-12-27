@@ -1,4 +1,4 @@
-import { Moon, RefreshCw, Settings, Sun } from 'lucide-react';
+import { BarChart3, Moon, RefreshCw, Settings, Sun } from 'lucide-react';
 import type { PlanningDataset, SharePointSource } from '../types/planning';
 import type { ThemeMode } from '../services/storage';
 
@@ -8,9 +8,12 @@ interface TopBarProps {
   theme: ThemeMode;
   isSyncing: boolean;
   liveSyncActive: boolean;
+  isAdmin?: boolean;
+  isAdminTabActive?: boolean;
   onToggleTheme: () => void;
   onQuickSync: () => void;
   onOpenSharePoint: () => void;
+  onOpenAdmin?: () => void;
 }
 
 export function TopBar({
@@ -19,9 +22,12 @@ export function TopBar({
   theme,
   isSyncing,
   liveSyncActive,
+  isAdmin = false,
+  isAdminTabActive = false,
   onToggleTheme,
   onQuickSync,
   onOpenSharePoint,
+  onOpenAdmin,
 }: TopBarProps) {
   const syncedTime = dataset.origin === 'cloud'
     ? new Date(dataset.updatedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
@@ -71,6 +77,17 @@ export function TopBar({
       </div>
 
       <div className="topbar-actions">
+        {isAdmin && onOpenAdmin && (
+          <button
+            type="button"
+            className={`icon-btn pressable pressable-hover ${isAdminTabActive ? 'active' : ''}`}
+            onClick={onOpenAdmin}
+            aria-label="Tableau de bord Admin"
+            title="Bilan Admin (Absences & Vacataires)"
+          >
+            <BarChart3 size={17} />
+          </button>
+        )}
         <button
           type="button"
           className={`icon-btn pressable pressable-hover ${isSyncing ? 'spinning' : ''}`}

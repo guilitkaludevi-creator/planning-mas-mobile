@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import {
+  BarChart3,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -42,6 +43,7 @@ interface SharePointSheetProps {
   onCloudSignIn: () => Promise<void>;
   onCloudSignOut: () => Promise<void>;
   onCloudPublish: () => Promise<void>;
+  onOpenAdmin?: () => void;
   onAddSource: (source: Omit<SharePointSource, 'id'>) => void;
   onSelectSource: (sourceId: string) => void;
   onDeleteSource: (sourceId: string) => void;
@@ -76,6 +78,7 @@ export function SharePointSheet({
   onCloudSignIn,
   onCloudSignOut,
   onCloudPublish,
+  onOpenAdmin,
   onAddSource,
   onSelectSource,
   onDeleteSource,
@@ -227,6 +230,16 @@ export function SharePointSheet({
                 <Upload size={14} />
                 Publier vers tous les téléphones
               </button>
+              {onOpenAdmin && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-glass pressable"
+                  onClick={onOpenAdmin}
+                >
+                  <BarChart3 size={14} />
+                  Bilan Admin (Absences & Vacataires)
+                </button>
+              )}
               <button type="button" className="btn btn-sm btn-danger pressable" onClick={onCloudSignOut}>
                 Déconnexion Admin
               </button>

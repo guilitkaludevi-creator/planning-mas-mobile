@@ -62,6 +62,7 @@ import { DayView } from './components/DayView';
 import { WeekView } from './components/WeekView';
 import { MonthView } from './components/MonthView';
 import { SharePointSheet } from './components/SharePointSheet';
+import { AdminStatsView } from './components/AdminStatsView';
 import { BottomDock } from './components/BottomDock';
 
 interface ToastState {
@@ -524,6 +525,9 @@ export function App() {
   const handleCloudSignOut = async () => {
     await signOutFirebaseAdmin();
     setCloudAdminEmail(null);
+    if (activeTab === 'admin') {
+      setActiveTab('day');
+    }
     showToast('Déconnecté de l’admin Cloud.', 'info');
   };
 
@@ -591,12 +595,15 @@ export function App() {
           theme={theme}
           isSyncing={isSyncing}
           liveSyncActive={liveSyncEnabled && Boolean(activeSource?.directSyncUrl || msalAccountName)}
+          isAdmin={Boolean(cloudAdminEmail)}
+          isAdminTabActive={activeTab === 'admin'}
           onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
           onQuickSync={() => activeSource && handleSyncSource(activeSource)}
           onOpenSharePoint={() => setActiveTab('sharepoint')}
+          onOpenAdmin={() => setActiveTab('admin')}
         />
 
-        {activeTab !== 'sharepoint' && (
+        {activeTab !== 'sharepoint' && activeTab !== 'admin' && (
           <ProSearchBar
             professionals={dataset.professionals}
             selectedProId={selectedProId}
@@ -676,6 +683,7 @@ export function App() {
             onCloudSignIn={handleCloudSignIn}
             onCloudSignOut={handleCloudSignOut}
             onCloudPublish={handleCloudPublish}
+            onOpenAdmin={() => setActiveTab('admin')}
             onAddSource={handleAddSource}
             onSelectSource={handleSelectSource}
             onDeleteSource={handleDeleteSource}
@@ -690,6 +698,16 @@ export function App() {
             onUpdateShiftRules={handleUpdateShiftRules}
             onResetShiftRules={handleResetShiftRules}
             onUpdateMapping={handleUpdateMapping}
+          />
+        )}
+        {activeTab === 'admin' && cloudAdminEmail && (
+          <AdminStatsView
+            dataset={dataset}
+            onSelectPro={(id) => {
+              setSelectedProId(id);
+              setViewScope('pro');
+              setActiveTab('day');
+            }}
           />
         )}
       </main>

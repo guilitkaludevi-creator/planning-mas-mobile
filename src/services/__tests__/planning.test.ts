@@ -11,6 +11,7 @@ import {
   computeSixWeekEquityStats,
   getCycleWeekNumber,
 } from '../equityEngine';
+import { buildAdminStatsCsv, computeAdminStats } from '../adminStats';
 import { generateDemoPlanning } from '../../data/demoPlanning';
 import { toDateKey } from '../../utils/dateUtils';
 import type { PlanningDataset } from '../../types/planning';
@@ -198,5 +199,94 @@ describe('Cycle complet génération Excel -> re-parsing (format réel 2027 + Va
     const entry = firstU1?.entries[sampleDate];
     expect(entry).toBeDefined();
     expect(entry?.unit).toBe('U1');
+  });
+});
+
+describe('computeAdminStats & buildAdminStatsCsv', () => {
+  it('compte AM, F, CP, ABS, RCF des titulaires et les vacataires distincts sans mélange', () => {
+    const ds: PlanningDataset = {
+      sourceId: 'stats-test',
+      year: 2027,
+      title: 'Test Stats',
+      updatedAt: new Date().toISOString(),
+      origin: 'demo',
+      availableMonths: [1, 2],
+      sheetNames: ['JAN', 'FEV'],
+      professionals: [
+        {
+          id: 't1',
+          fullName: 'Titulaire Un',
+          firstName: 'Titulaire',
+          lastName: 'Un',
+          role: 'AS',
+          defaultUnit: 'U1',
+          entries: {
+            '2027-01-04': parseShiftCell('M1 AM', '2027-01-04', 'U1', undefined, 'A')!,
+            '2027-01-05': parseShiftCell('M1 AM', '2027-01-05', 'U1', undefined, 'A')!,
+            '2027-01-06': parseShiftCell('M2 F', '2027-01-06', 'U1', undefined, 'A')!,
+            '2027-01-07': parseShiftCell('M1 CP', '2027-01-07', 'U1', undefined, 'A')!,
+            '2027-01-08': parseShiftCell('M1', '2027-01-08', 'U1', undefined, 'A')!,
+            '2027-02-01': parseShiftCell('M3 ABS', '2027-02-01', 'U1', undefined, 'A')!,
+            '2027-02-02': parseShiftCell('M1 RCF', '2027-02-02', 'U1', undefined, 'A')!,
+          },
+        },
+        {
+          id: 'v1',
+          fullName: 'Vacataire Un',
+          firstName: 'Vacataire',
+          lastName: 'Un',
+          role: 'Vacataire / Remplacement',
+          defaultUnit: 'VAC',
+          isVacataire: true,
+          entries: {
+            '2027-01-04': parseShiftCell('U1 M1 AM', '2027-01-04', 'VAC', undefined, null, { isReplacementRow: true })!,
+            '2027-01-05': parseShiftCell('U2 M2 CP', '2027-01-05', 'VAC', undefined, null, { isReplacementRow: true })!,
+          },
+        },
+        {
+          id: 'v2',
+          fullName: 'Vacataire Deux',
+          firstName: 'Vacataire',
+          lastName: 'Deux',
+          role: 'Vacataire / Remplacement',
+          defaultUnit: 'VAC',
+          isVacataire: true,
+          entries: {
+            '2027-02-01': parseShiftCell('U1 M3 AM', '2027-02-01', 'VAC', undefined, null, { isReplacementRow: true })!,
+          },
+        },
+      ],
+    };
+
+    const fullYear = computeAdminStats(ds, { month: 'ALL', unit: 'ALL' });
+    // Les motifs AM/CP des vacataires ne polluent PAS les compteurs titulaires !
+    expect(fullYear.titularTotals.am).toBe(2);
+    expect(fullYear.titularTotals.formation).toBe(1);
+    expect(fullYear.titularTotals.cp).toBe(1);
+    expect(fullYear.titularTotals.abs).toBe(1);
+    expect(fullYear.titularTotals.rcf).toBe(1);
+    expect(fullYear.titularTotals.workedDays).toBe(1);
+    expect(fullYear.titularTotals.distinctAmPros).toBe(1);
+
+    // Vacataires distincts sollicités & vacations
+    expect(fullYear.vacatairesSolicitedCount).toBe(2);
+    expect(fullYear.vacationsTotal).toBe(3);
+    expect(fullYear.vacationsByUnit.U1).toBe(2);
+    expect(fullYear.vacationsByUnit.U2).toBe(1);
+    expect(fullYear.vacationsByReason.AM).toBe(2);
+    expect(fullYear.vacationsByReason.CP).toBe(1);
+
+    // Filtre mois = Janvier & unité = U1
+    const janU1 = computeAdminStats(ds, { month: 1, unit: 'U1' });
+    expect(janU1.titularTotals.am).toBe(2);
+    expect(janU1.titularTotals.abs).toBe(0);
+    expect(janU1.vacatairesSolicitedCount).toBe(1);
+    expect(janU1.vacationsTotal).toBe(1);
+
+    // CSV export
+    const csv = buildAdminStatsCsv(fullYear, 2027, 'Année 2027');
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    expect(csv).toContain('Vacataires distincts sollicites;2');
+    expect(csv).toContain('Vacations realisees (jours);3');
   });
 });

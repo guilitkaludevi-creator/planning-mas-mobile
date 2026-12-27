@@ -4,7 +4,7 @@ export type NetVieGroup = 'A' | 'B' | null;
 
 export type ShiftCategory = 'work' | 'rest' | 'leave' | 'training' | 'absence' | 'vacant' | 'unknown';
 
-export type AppTab = 'day' | 'week' | 'month' | 'sharepoint';
+export type AppTab = 'day' | 'week' | 'month' | 'sharepoint' | 'admin';
 
 export interface ShiftRule {
   code: string;
