@@ -121,7 +121,10 @@ async function getMsalInstance(config: AzureAuthConfig): Promise<PublicClientApp
     return cachedPca;
   }
 
-  const redirectUri = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
+  const redirectUri =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname.replace(/index\.html$/, '')}`
+      : 'http://localhost:5173/';
   const pca = new PublicClientApplication({
     auth: {
       clientId,

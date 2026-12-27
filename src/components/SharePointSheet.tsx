@@ -84,7 +84,10 @@ export function SharePointSheet({
   const [copiedRedirect, setCopiedRedirect] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const redirectUri = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
+  const redirectUri =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname.replace(/index\.html$/, '')}`
+      : 'http://localhost:5173/';
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
