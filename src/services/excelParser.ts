@@ -655,6 +655,7 @@ function isPlaceholderName(normName: string): boolean {
     normName === 'as/aes jour' ||
     normName === 'fonct' ||
     normName === 'distrib medocs' ||
+    /^\d{4}$/.test(normName) ||
     /^(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)$/.test(normName) ||
     normName.startsWith('total') ||
     normName.startsWith('effectif') ||
@@ -788,6 +789,7 @@ export function parseWorkbookArrayBuffer(
         rawRoleCheck === 'fonct' ||
         rawRoleCheck === 'fonction' ||
         normName === 'as/aes jour' ||
+        /^\d{4}$/.test(normName) ||
         /^(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)$/.test(normName) ||
         normName.startsWith('total') ||
         normName.startsWith('effectif') ||
