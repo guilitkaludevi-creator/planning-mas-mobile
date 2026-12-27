@@ -68,7 +68,7 @@ interface CloudMetaDoc {
 interface CloudMonthDoc {
   monthId: string;
   updatedAt: string;
-  entriesByPro: Record<string, Record<string, DayEntry>>;
+  entriesByProJson: string;
 }
 
 /**
@@ -170,7 +170,7 @@ export async function publishDatasetToCloud(
     const monthDoc: CloudMonthDoc = {
       monthId,
       updatedAt: nowIso,
-      entriesByPro: monthsMap.get(monthId) ?? {},
+      entriesByProJson: JSON.stringify(monthsMap.get(monthId) ?? {}),
     };
     batch.set(doc(db, MONTHS_COLLECTION, monthId), monthDoc);
   }
@@ -268,8 +268,16 @@ export function subscribeToCloudPlanning(
       monthsLoaded = true;
       const next: Record<string, Record<string, Record<string, DayEntry>>> = {};
       snap.forEach((docSnap) => {
-        const data = docSnap.data() as CloudMonthDoc;
-        if (data?.entriesByPro) {
+        const data = docSnap.data() as Partial<CloudMonthDoc> & {
+          entriesByPro?: Record<string, Record<string, DayEntry>>;
+        };
+        if (typeof data?.entriesByProJson === 'string') {
+          try {
+            next[docSnap.id] = JSON.parse(data.entriesByProJson) as Record<string, Record<string, DayEntry>>;
+          } catch {
+            // ignore corrupted month doc
+          }
+        } else if (data?.entriesByPro) {
           next[docSnap.id] = data.entriesByPro;
         }
       });

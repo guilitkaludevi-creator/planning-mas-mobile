@@ -25,7 +25,7 @@ rules_version = '2';
 // Access: Public read (no login required for staff mobile PWA), admin write/delete only
 // Fields:
 //   - monthId: string (required, immutable, must equal document ID "YYYY-MM")
-//   - entriesByPro: map (required, max 500 keys) - Map of professionalId -> entries for that month
+//   - entriesByProJson: string (required, max 900000 chars) - Serialized JSON map of professionalId -> entries for that month
 //   - updatedAt: timestamp | string (required; if string, 1..64 chars) - Last publish timestamp
 //   - year: int (optional, 2020..2100) - Schedule year
 //   - month: int (optional, 1..12) - Schedule month number
@@ -132,11 +132,11 @@ service cloud.firestore {
 
     function isValidPlanningMonth(monthId, data) {
       return isValidMonthId(monthId)
-        && hasRequiredFields(data, ['monthId', 'entriesByPro', 'updatedAt'])
+        && hasRequiredFields(data, ['monthId', 'entriesByProJson', 'updatedAt'])
         && data.monthId is string
         && data.monthId == monthId
-        && data.entriesByPro is map
-        && data.entriesByPro.size() <= 500
+        && data.entriesByProJson is string
+        && data.entriesByProJson.size() <= 900000
         && isValidUpdatedAt(data.updatedAt)
         && (!('year' in data) || (data.year is int && data.year >= 2020 && data.year <= 2100))
         && (!('month' in data) || (data.month is int && data.month >= 1 && data.month <= 12))
