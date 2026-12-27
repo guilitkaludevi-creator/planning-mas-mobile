@@ -10,6 +10,7 @@ import type {
   UnitId,
 } from '../types/planning';
 import { DEFAULT_MAPPING_CONFIG, DEFAULT_SHIFT_RULES, MOTIF_LABELS } from '../data/defaultConfig';
+import { applySixWeekEquity } from './equityEngine';
 import {
   MONTHS_FR,
   formatTimeMinutes,
@@ -286,33 +287,10 @@ export function parseShiftCell(
     const motifCat = motifToken ? classifyMotif(motifToken) : null;
     const motifLabel = motifToken ? MOTIF_LABELS[motifToken] ?? motifToken : undefined;
 
-    // Si le motif indique une non-présence (CP, AM, ABS, RCF, NT, RH, PV, EF, EM)
-    if (motifToken && motifCat && (motifCat === 'leave' || motifCat === 'absence' || motifCat === 'rest' || motifCat === 'vacant')) {
-      return {
-        date: dateKey,
-        rawValue,
-        category: motifCat,
-        shiftCode: `${shiftToken.code} ${motifToken}`,
-        baseShiftCode: shiftToken.code,
-        motifCode: motifToken,
-        motifLabel,
-        label: motifLabel || motifToken,
-        unit,
-        netVieGroup: null,
-        netHours: 0,
-        grossHours: 0,
-        isReplacement,
-        note:
-          baseRule?.startTime && baseRule?.endTime
-            ? note
-              ? `Poste initial ${shiftToken.code} (${baseRule.startTime}–${baseRule.endTime}) · ${note}`
-              : `Poste ${shiftToken.code} (${baseRule.startTime}–${baseRule.endTime})`
-            : note,
-      };
-    }
+    const startTime = explicitTimes.startTime ?? baseRule?.startTime ?? undefined;
+    const endTime = explicitTimes.endTime ?? baseRule?.endTime ?? undefined;
+    const grossHours = explicitTimes.grossHours ?? baseRule?.grossHours ?? 0;
 
-    // Poste travaillé ou formation (M1, M2, M3, M5, M1 MT, U1 M1 F, M1 HS, M1 TR)
-    const effectiveCategory: ShiftCategory = motifCat === 'training' ? 'training' : 'work';
     let pauseStart = pauseExtracted.pauseStart ?? baseRule?.pauseStart ?? '';
     let pauseEnd = pauseExtracted.pauseEnd ?? baseRule?.pauseEnd ?? '';
     const pauseMinutes = pauseExtracted.pauseMinutes ?? baseRule?.pauseMinutes ?? 0;
@@ -332,16 +310,78 @@ export function parseShiftCell(
       pauseStaggered = true;
     }
 
-    const startTime = explicitTimes.startTime ?? baseRule?.startTime ?? undefined;
-    const endTime = explicitTimes.endTime ?? baseRule?.endTime ?? undefined;
-    const grossHours = explicitTimes.grossHours ?? baseRule?.grossHours ?? 0;
-    const netHours =
+    const workNetHours =
       baseRule?.netHours && !pauseExtracted.pauseMinutes && !explicitTimes.grossHours
         ? baseRule.netHours
         : grossHours > 0
         ? Math.max(0, Math.round((grossHours - pauseMinutes / 60) * 100) / 100)
         : 0;
 
+    // Règle métier VACATAIRE : dès qu'un vacataire est inscrit sur l'Excel avec un horaire (même avec AM/CP/RCF/F/PV),
+    // cela signifie qu'il TRAVAILLE en remplacement sur ce poste !
+    if (options?.isReplacementRow) {
+      const shiftCode = motifToken ? `${shiftToken.code} ${motifToken}` : shiftToken.code;
+      const replacementReason = motifLabel && motifToken !== 'MT' && motifToken !== 'HS' ? motifLabel : undefined;
+      return {
+        date: dateKey,
+        rawValue,
+        category: 'work',
+        shiftCode,
+        baseShiftCode: shiftToken.code,
+        motifCode: motifToken ?? undefined,
+        motifLabel,
+        replacementReason,
+        isGreyedOut: false,
+        label: motifLabel
+          ? `${baseRule?.label ?? shiftToken.code} · Remplacement (${motifLabel})`
+          : `${baseRule?.label ?? shiftToken.code} · Remplacement`,
+        startTime: startTime || undefined,
+        endTime: endTime || undefined,
+        pauseStart: pauseStart || undefined,
+        pauseEnd: pauseEnd || undefined,
+        pauseMinutes: pauseMinutes || undefined,
+        netHours: workNetHours,
+        grossHours,
+        unit,
+        netVieGroup: shiftToken.code === 'M5' ? null : netVieGroup,
+        pauseStaggeredWithBinome: pauseStaggered,
+        isReplacement: true,
+        note,
+      };
+    }
+
+    // Règle métier TITULAIRE : malade / absent / en formation / en congé / RCF / PV ->
+    // conserver son horaire de base (`startTime`/`endTime`/`pause`) mais affiché EN GRIS (`isGreyedOut: true`).
+    if (
+      motifToken &&
+      motifCat &&
+      (motifCat === 'leave' || motifCat === 'absence' || motifCat === 'rest' || motifCat === 'vacant' || motifCat === 'training')
+    ) {
+      return {
+        date: dateKey,
+        rawValue,
+        category: motifCat,
+        shiftCode: `${shiftToken.code} ${motifToken}`,
+        baseShiftCode: shiftToken.code,
+        motifCode: motifToken,
+        motifLabel,
+        isGreyedOut: true,
+        label: motifLabel || motifToken,
+        startTime: startTime || undefined,
+        endTime: endTime || undefined,
+        pauseStart: pauseStart || undefined,
+        pauseEnd: pauseEnd || undefined,
+        pauseMinutes: pauseMinutes || undefined,
+        unit,
+        netVieGroup: null,
+        netHours: motifCat === 'training' ? workNetHours : 0,
+        grossHours: motifCat === 'training' ? grossHours : 0,
+        isReplacement,
+        note,
+      };
+    }
+
+    // Poste titulaire travaillé normalement (M1, M2, M3, M5, M1 MT, M1 HS, M1 TR)
     const shiftCode = motifToken ? `${shiftToken.code} ${motifToken}` : shiftToken.code;
     const label = motifLabel
       ? `${baseRule?.label ?? shiftToken.code} · ${motifLabel}`
@@ -350,18 +390,19 @@ export function parseShiftCell(
     return {
       date: dateKey,
       rawValue,
-      category: effectiveCategory,
+      category: 'work',
       shiftCode,
       baseShiftCode: shiftToken.code,
       motifCode: motifToken ?? undefined,
       motifLabel,
+      isGreyedOut: false,
       label,
       startTime: startTime || undefined,
       endTime: endTime || undefined,
       pauseStart: pauseStart || undefined,
       pauseEnd: pauseEnd || undefined,
       pauseMinutes: pauseMinutes || undefined,
-      netHours,
+      netHours: workNetHours,
       grossHours,
       unit,
       netVieGroup: shiftToken.code === 'M5' ? null : netVieGroup,
@@ -637,6 +678,7 @@ export function parseWorkbookArrayBuffer(
     year?: number;
     rules?: ShiftRule[];
     mapping?: ParserMappingConfig;
+    equityEnabled?: boolean;
   }
 ): PlanningDataset {
   const rules = options.rules ?? DEFAULT_SHIFT_RULES;
@@ -844,7 +886,7 @@ export function parseWorkbookArrayBuffer(
     );
   }
 
-  return {
+  const rawDataset: PlanningDataset = {
     sourceId: options.sourceId,
     year: fallbackYear,
     title: options.title,
@@ -854,6 +896,7 @@ export function parseWorkbookArrayBuffer(
     availableMonths: Array.from(availableMonthsSet).sort((a, b) => a - b),
     sheetNames,
   };
+  return applySixWeekEquity(rawDataset, rules, options.equityEnabled !== false);
 }
 
 /**

@@ -1,0 +1,181 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Planning MAS (project: planning-mas-sjd)
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: planning_meta
+// Document ID: docId (e.g., "active", alphanumeric/underscore/hyphen, 1..64 chars)
+// Access: Public read (no login required for staff mobile PWA), admin write/delete only
+// Fields:
+//   - year: int (required, 2020..2100) - Schedule year
+//   - updatedAt: timestamp | string (required; if string, 1..64 chars) - Last publish timestamp
+//   - professionals: list (required, max 500 items) - Published list of professionals metadata
+//   - availableMonths: list (required, max 24 items) - List of available month numbers (1..12)
+//   - sourceId: string (optional, max 200 chars) - Source identifier
+//   - title: string (optional, max 200 chars) - Planning title
+//   - origin: string (optional, max 50 chars) - Data origin (e.g., "excel", "sharepoint", "cloud")
+//   - sheetNames: list (optional, max 50 items) - Excel worksheet names
+//   - publishedBy: string (optional, max 200 chars) - Admin display name or identifier
+//
+// Collection: planning_months
+// Document ID: monthId (format "YYYY-MM", valid month 01..12, e.g., "2027-01")
+// Access: Public read (no login required for staff mobile PWA), admin write/delete only
+// Fields:
+//   - monthId: string (required, immutable, must equal document ID "YYYY-MM")
+//   - entriesByPro: map (required, max 500 keys) - Map of professionalId -> entries for that month
+//   - updatedAt: timestamp | string (required; if string, 1..64 chars) - Last publish timestamp
+//   - year: int (optional, 2020..2100) - Schedule year
+//   - month: int (optional, 1..12) - Schedule month number
+//   - sourceId: string (optional, max 200 chars) - Source identifier
+//   - publishedBy: string (optional, max 200 chars) - Admin display name or identifier
+//
+// Collection: admins
+// Document ID: uid (Firebase Auth UID)
+// Access: Owner read only (for client UI admin check), all client writes denied
+// Managed exclusively server-side / via Firebase Console.
+//
+// ===============================================================
+// NOTE: Public read on planning_meta and planning_months is explicitly
+// requested so staff mobile devices receive realtime schedule updates
+// without signing in. Avoid storing PII (emails, phone numbers) or
+// sensitive HR/medical motifs in these public collections.
+// Once the Firestore publisher payload is finalized, tighten write
+// rules with hasOnlyAllowedFields([...]) to prevent extraneous fields.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Vérifie si l'utilisateur est authentifié via Firebase Auth
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Vérifie si l'utilisateur est propriétaire du document identifié par userId
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Vérifie si l'utilisateur est administrateur autorisé :
+    // - Soit via l'email admin vérifié dans le token Firebase Auth
+    // - Soit via la présence de son UID dans la collection serveur /admins/{uid}
+    function isAdmin() {
+      return isAuthenticated() && (
+        (
+          'email' in request.auth.token
+          && 'email_verified' in request.auth.token
+          && request.auth.token.email == 'guilit.kaludevi@gmail.com'
+          && request.auth.token.email_verified == true
+        )
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Vérifie que tous les champs requis sont présents dans le document résultant
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Vérifie qu'un champ horodatage est un timestamp Firestore ou une chaîne ISO bornée
+    function isValidUpdatedAt(value) {
+      return value is timestamp
+        || (value is string && value.size() > 0 && value.size() <= 64);
+    }
+
+    // Vérifie qu'une chaîne optionnelle respecte une taille maximale si présente
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data)
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // Vérifie qu'une liste est bien de type list et respecte une taille maximale
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // Vérifie qu'un identifiant de document planning_meta est propre et borné
+    function isValidMetaDocId(docId) {
+      return docId.matches('^[a-zA-Z0-9_-]{1,64}$');
+    }
+
+    // Vérifie le format strict YYYY-MM (mois 01 à 12)
+    function isValidMonthId(monthId) {
+      return monthId.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+
+    // ===============================================================
+    // Domain Validators (appliqués sur create ET update)
+    // ===============================================================
+
+    function isValidPlanningMeta(docId, data) {
+      return isValidMetaDocId(docId)
+        && hasRequiredFields(data, ['year', 'updatedAt', 'professionals', 'availableMonths'])
+        && data.year is int
+        && data.year >= 2020
+        && data.year <= 2100
+        && isValidUpdatedAt(data.updatedAt)
+        && isValidList(data.professionals, 500)
+        && isValidList(data.availableMonths, 24)
+        && isValidOptionalString(data, 'sourceId', 200)
+        && isValidOptionalString(data, 'title', 200)
+        && isValidOptionalString(data, 'origin', 50)
+        && isValidOptionalString(data, 'publishedBy', 200)
+        && (!('sheetNames' in data) || isValidList(data.sheetNames, 50));
+    }
+
+    function isValidPlanningMonth(monthId, data) {
+      return isValidMonthId(monthId)
+        && hasRequiredFields(data, ['monthId', 'entriesByPro', 'updatedAt'])
+        && data.monthId is string
+        && data.monthId == monthId
+        && data.entriesByPro is map
+        && data.entriesByPro.size() <= 500
+        && isValidUpdatedAt(data.updatedAt)
+        && (!('year' in data) || (data.year is int && data.year >= 2020 && data.year <= 2100))
+        && (!('month' in data) || (data.month is int && data.month >= 1 && data.month <= 12))
+        && isValidOptionalString(data, 'sourceId', 200)
+        && isValidOptionalString(data, 'publishedBy', 200);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Métadonnées actives du planning (ex. planning_meta/active)
+    // Lecture publique pour la synchronisation temps réel sur les téléphones.
+    // Écriture et suppression réservées exclusivement aux administrateurs.
+    match /planning_meta/{docId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidPlanningMeta(docId, request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Données mensuelles du planning (un document par mois YYYY-MM, ex. 2027-01)
+    // Lecture publique pour la consultation mobile temps réel.
+    // Écriture et suppression réservées exclusivement aux administrateurs.
+    match /planning_months/{monthId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidPlanningMonth(monthId, request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Liste blanche des administrateurs (gérée uniquement côté serveur / Console Firebase)
+    // Chaque utilisateur authentifié ne peut lire que son propre document.
+    match /admins/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // Refus par défaut sur tout le reste de la base
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

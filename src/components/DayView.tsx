@@ -20,6 +20,7 @@ import {
 } from '../utils/dateUtils';
 import { MedocBadge, NetVieBadge, ShiftCodePill, UnitBadge, VacataireBadge } from './NetVieBadges';
 import type { ViewScope } from './ProSearchBar';
+import { computeSixWeekEquityStats } from '../services/equityEngine';
 
 interface DayViewProps {
   professionals: Professional[];
@@ -68,7 +69,7 @@ export function DayView({
 
   const entry: DayEntry | undefined = selectedPro?.entries[selectedDate];
 
-  // Coéquipiers + vacataires affectés sur la même unité ce jour-là
+  // Coéquipiers + vacataires affectés + titulaires absents/grisés sur la même unité ce jour-là
   const teammates = useMemo(() => {
     if (!selectedPro || !entry) return [];
     const targetUnit = entry.unit || selectedPro.defaultUnit;
@@ -80,18 +81,24 @@ export function DayView({
         (item): item is { pro: Professional; dayEntry: DayEntry } =>
           Boolean(item.dayEntry) &&
           item.dayEntry.unit === targetUnit &&
-          (item.dayEntry.category === 'work' || item.dayEntry.category === 'training')
+          (item.dayEntry.category === 'work' || item.dayEntry.category === 'training' || Boolean(item.dayEntry.isGreyedOut))
       )
       .sort((a, b) => {
-        if (Boolean(a.pro.isVacataire) !== Boolean(b.pro.isVacataire)) {
-          return a.pro.isVacataire ? 1 : -1;
-        }
+        // Actifs d'abord, puis vacataires actifs, puis titulaires grisés en bas
+        const ag = a.dayEntry.isGreyedOut ? 2 : a.pro.isVacataire ? 1 : 0;
+        const bg = b.dayEntry.isGreyedOut ? 2 : b.pro.isVacataire ? 1 : 0;
+        if (ag !== bg) return ag - bg;
         const ga = a.dayEntry.netVieGroup ?? 'Z';
         const gb = b.dayEntry.netVieGroup ?? 'Z';
         if (ga !== gb) return ga.localeCompare(gb);
         return (a.dayEntry.startTime ?? '').localeCompare(b.dayEntry.startTime ?? '');
       });
   }, [professionals, selectedPro, entry, selectedDate]);
+
+  const equityStats = useMemo(
+    () => (selectedPro ? computeSixWeekEquityStats(selectedPro, selectedDate) : null),
+    [selectedPro, selectedDate]
+  );
 
   // Prochains repères : demain + prochain RH / NT / CP
   const landmarks = useMemo(() => {
@@ -113,13 +120,14 @@ export function DayView({
     return { tomorrow, nextRestKey, nextRestEntry };
   }, [selectedPro, selectedDate]);
 
-  // Groupes équipe par unité (incluant le filtre dédié "Vacataires")
+  // Groupes équipe par unité (incluant vacataires actifs et titulaires absents en gris)
   const teamGroups = useMemo(() => {
     const map = new Map<UnitId, Array<{ pro: Professional; dayEntry: DayEntry }>>();
     for (const pro of professionals) {
       const e = pro.entries[selectedDate];
       if (!e) continue;
-      if (e.category !== 'work' && e.category !== 'training') continue;
+      const isVisible = e.category === 'work' || e.category === 'training' || Boolean(e.isGreyedOut);
+      if (!isVisible) continue;
 
       if (unitFilter === 'VAC') {
         if (!pro.isVacataire && pro.defaultUnit !== 'VAC') continue;
@@ -147,9 +155,9 @@ export function DayView({
     return keys.map((unit) => ({
       unit,
       items: (map.get(unit) ?? []).sort((a, b) => {
-        if (Boolean(a.pro.isVacataire) !== Boolean(b.pro.isVacataire)) {
-          return a.pro.isVacataire ? 1 : -1;
-        }
+        const ag = a.dayEntry.isGreyedOut ? 2 : a.pro.isVacataire ? 1 : 0;
+        const bg = b.dayEntry.isGreyedOut ? 2 : b.pro.isVacataire ? 1 : 0;
+        if (ag !== bg) return ag - bg;
         const ga = a.dayEntry.netVieGroup ?? 'Z';
         const gb = b.dayEntry.netVieGroup ?? 'Z';
         if (ga !== gb) return ga.localeCompare(gb);
@@ -237,7 +245,7 @@ export function DayView({
                       <button
                         key={pro.id}
                         type="button"
-                        className="mate-row pressable pressable-hover"
+                        className={`mate-row pressable pressable-hover ${dayEntry.isGreyedOut ? 'greyed' : ''}`}
                         onClick={() => onSelectPro(pro.id)}
                       >
                         <div className="mate-info">
@@ -249,10 +257,16 @@ export function DayView({
                             {unitFilter === 'VAC' && dayEntry.unit !== 'VAC' && (
                               <UnitBadge unit={dayEntry.unit} />
                             )}
+                            {dayEntry.isGreyedOut && dayEntry.motifLabel && (
+                              <span className="greyed-motif-pill">{dayEntry.motifLabel}</span>
+                            )}
+                            {!dayEntry.isGreyedOut && dayEntry.replacementReason && (
+                              <span className="replacement-reason-pill">Rempl. : {dayEntry.replacementReason}</span>
+                            )}
                           </div>
                           <span className="mate-role" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <span>{pro.role}</span>
-                            {pro.distribMedocs && <MedocBadge />}
+                            {pro.distribMedocs && !dayEntry.isGreyedOut && <MedocBadge />}
                           </span>
                         </div>
                         <div className="mate-right tabular-nums">
@@ -261,10 +275,14 @@ export function DayView({
                               ? `${dayEntry.startTime} – ${dayEntry.endTime}`
                               : dayEntry.shiftCode}
                           </span>
-                          {dayEntry.pauseStart && dayEntry.pauseEnd && (
-                            <span className="mate-pause">
-                              Pause {dayEntry.pauseStart}–{dayEntry.pauseEnd}
-                            </span>
+                          {dayEntry.isGreyedOut ? (
+                            <span className="mate-pause">Remplacé / Absent</span>
+                          ) : (
+                            dayEntry.pauseStart && dayEntry.pauseEnd && (
+                              <span className="mate-pause">
+                                Pause {dayEntry.pauseStart}–{dayEntry.pauseEnd}
+                              </span>
+                            )
                           )}
                         </div>
                       </button>
@@ -293,15 +311,17 @@ export function DayView({
     );
   }
 
-  const isWork = entry && (entry.category === 'work' || entry.category === 'training');
-  const toneClass =
-    entry?.category === 'rest'
-      ? 'tone-rest'
-      : entry?.category === 'leave'
-      ? 'tone-leave'
-      : entry?.category === 'absence' || entry?.category === 'vacant'
-      ? 'tone-absence'
-      : '';
+  const isWork = entry && !entry.isGreyedOut && (entry.category === 'work' || entry.category === 'training');
+  const isGreyed = Boolean(entry?.isGreyedOut);
+  const toneClass = isGreyed
+    ? 'tone-greyed'
+    : entry?.category === 'rest'
+    ? 'tone-rest'
+    : entry?.category === 'leave'
+    ? 'tone-leave'
+    : entry?.category === 'absence' || entry?.category === 'vacant'
+    ? 'tone-absence'
+    : '';
   const pauseSlice = entry ? getPauseSliceStyle(entry) : null;
 
   return (
@@ -332,11 +352,40 @@ export function DayView({
             </div>
             <div className="hero-time-sub">Pas de poste renseigné pour cette date dans le planning.</div>
           </div>
+        ) : isGreyed ? (
+          <div className="hero-time-block">
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <ShiftCodePill code={entry.shiftCode} />
+              <span className="greyed-motif-pill">{entry.motifLabel || entry.label}</span>
+            </div>
+            <div className="hero-time-range tabular-nums">
+              {entry.startTime && entry.endTime ? (
+                <>
+                  {entry.startTime} <span style={{ opacity: 0.45, fontWeight: 600 }}>—</span> {entry.endTime}
+                </>
+              ) : (
+                entry.label
+              )}
+            </div>
+            <div className="hero-time-sub">
+              Horaire initial conservé (affiché en gris) — {entry.motifLabel || entry.label}
+              {entry.pauseStart && entry.pauseEnd ? ` · Pause prévue ${entry.pauseStart}–${entry.pauseEnd}` : ''}
+            </div>
+            {entry.note && (
+              <div className="note-strip" style={{ marginTop: 8 }}>
+                <FileText size={15} style={{ flexShrink: 0 }} />
+                <span>{entry.note}</span>
+              </div>
+            )}
+          </div>
         ) : isWork ? (
           <>
             <div className="hero-time-block">
               <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                 <ShiftCodePill code={entry.shiftCode} />
+                {entry.replacementReason && (
+                  <span className="replacement-reason-pill">Rempl. : {entry.replacementReason}</span>
+                )}
                 <span className="hero-status-label">
                   {entry.category === 'training' ? 'Formation' : entry.label}
                 </span>
@@ -418,6 +467,18 @@ export function DayView({
               </div>
             )}
 
+            {/* Pause + équité cycle 6 semaines */}
+            {equityStats && (equityStats.countA > 0 || equityStats.countB > 0) && (
+              <div className="equity-strip tabular-nums">
+                <span>Cycle 6 sem. · Sem. {equityStats.cycleWeek}/6</span>
+                <span>
+                  <span style={{ color: 'var(--group-a-ink)' }}>{equityStats.percentA}% A</span>
+                  {' · '}
+                  <span style={{ color: 'var(--group-b-ink)' }}>{equityStats.percentB}% B</span>
+                </span>
+              </div>
+            )}
+
             {entry.note && (
               <div className="note-strip">
                 <FileText size={15} style={{ flexShrink: 0, marginTop: 1 }} />
@@ -450,6 +511,18 @@ export function DayView({
                 ? 'Poste vacant signalé dans le planning.'
                 : 'Absence enregistrée dans le planning.'}
             </div>
+            {/* Pause + équité cycle 6 semaines */}
+            {equityStats && (equityStats.countA > 0 || equityStats.countB > 0) && (
+              <div className="equity-strip tabular-nums">
+                <span>Cycle 6 sem. · Sem. {equityStats.cycleWeek}/6</span>
+                <span>
+                  <span style={{ color: 'var(--group-a-ink)' }}>{equityStats.percentA}% A</span>
+                  {' · '}
+                  <span style={{ color: 'var(--group-b-ink)' }}>{equityStats.percentB}% B</span>
+                </span>
+              </div>
+            )}
+
             {entry.note && (
               <div className="note-strip" style={{ marginTop: 8 }}>
                 <FileText size={15} style={{ flexShrink: 0 }} />
@@ -460,16 +533,20 @@ export function DayView({
         )}
       </article>
 
-      {/* Coéquipiers & vacataires sur la même unité */}
-      {isWork && teammates.length > 0 && (
+      {/* Coéquipiers, vacataires & titulaires absents (grisés) sur la même unité */}
+      {(isWork || isGreyed) && teammates.length > 0 && (
         <section className="glass-card section-card">
           <div className="section-header">
             <h3 className="section-title">
               <Users size={15} />
-              Équipe sur {UNIT_LABELS[entry.unit] ?? entry.unit}
+              Équipe sur {UNIT_LABELS[entry!.unit] ?? entry!.unit}
             </h3>
             <span className="section-count tabular-nums">
-              {teammates.length} présent{teammates.length > 1 ? 's' : ''}
+              {teammates.filter((t) => !t.dayEntry.isGreyedOut).length} actif
+              {teammates.filter((t) => !t.dayEntry.isGreyedOut).length > 1 ? 's' : ''}
+              {teammates.some((t) => t.dayEntry.isGreyedOut)
+                ? ` · ${teammates.filter((t) => t.dayEntry.isGreyedOut).length} remplacé(s)`
+                : ''}
             </span>
           </div>
           <div className="mate-list">
@@ -477,7 +554,7 @@ export function DayView({
               <button
                 key={pro.id}
                 type="button"
-                className="mate-row pressable pressable-hover"
+                className={`mate-row pressable pressable-hover ${dayEntry.isGreyedOut ? 'greyed' : ''}`}
                 onClick={() => onSelectPro(pro.id)}
               >
                 <div className="mate-info">
@@ -486,10 +563,16 @@ export function DayView({
                     <ShiftCodePill code={dayEntry.shiftCode} />
                     <NetVieBadge group={dayEntry.netVieGroup} withLabel={false} />
                     {pro.isVacataire && <VacataireBadge />}
+                    {dayEntry.isGreyedOut && dayEntry.motifLabel && (
+                      <span className="greyed-motif-pill">{dayEntry.motifLabel}</span>
+                    )}
+                    {!dayEntry.isGreyedOut && dayEntry.replacementReason && (
+                      <span className="replacement-reason-pill">Rempl. : {dayEntry.replacementReason}</span>
+                    )}
                   </div>
                   <span className="mate-role" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span>{pro.role}</span>
-                    {pro.distribMedocs && <MedocBadge />}
+                    {pro.distribMedocs && !dayEntry.isGreyedOut && <MedocBadge />}
                   </span>
                 </div>
                 <div className="mate-right tabular-nums">
@@ -498,10 +581,14 @@ export function DayView({
                       ? `${dayEntry.startTime} – ${dayEntry.endTime}`
                       : dayEntry.shiftCode}
                   </span>
-                  {dayEntry.pauseStart && dayEntry.pauseEnd && (
-                    <span className="mate-pause">
-                      Pause {dayEntry.pauseStart}–{dayEntry.pauseEnd}
-                    </span>
+                  {dayEntry.isGreyedOut ? (
+                    <span className="mate-pause">Absent / Remplacé</span>
+                  ) : (
+                    dayEntry.pauseStart && dayEntry.pauseEnd && (
+                      <span className="mate-pause">
+                        Pause {dayEntry.pauseStart}–{dayEntry.pauseEnd}
+                      </span>
+                    )
                   )}
                 </div>
               </button>

@@ -22,6 +22,7 @@ const KEYS = {
   mappingConfig: 'planning_mas_mapping_config_v2',
   theme: 'planning_mas_theme_v1',
   liveSync: 'planning_mas_live_sync_v1',
+  equityEnabled: 'planning_mas_equity_v1',
 } as const;
 
 function safeGet<T>(key: string, fallback: T): T {
@@ -163,4 +164,12 @@ export function loadLiveSyncEnabled(): boolean {
 
 export function saveLiveSyncEnabled(enabled: boolean): void {
   safeSet(KEYS.liveSync, enabled);
+}
+
+export function loadEquityEnabled(): boolean {
+  return safeGet<boolean>(KEYS.equityEnabled, true);
+}
+
+export function saveEquityEnabled(enabled: boolean): void {
+  safeSet(KEYS.equityEnabled, enabled);
 }

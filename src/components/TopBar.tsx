@@ -23,12 +23,20 @@ export function TopBar({
   onQuickSync,
   onOpenSharePoint,
 }: TopBarProps) {
-  const syncedTime = activeSource?.lastSyncedAt
+  const syncedTime = dataset.origin === 'cloud'
+    ? new Date(dataset.updatedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    : activeSource?.lastSyncedAt
     ? new Date(activeSource.lastSyncedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
     : null;
 
+  const isLive = dataset.origin === 'cloud' || (dataset.origin === 'sharepoint' && liveSyncActive);
+
   const originLabel =
-    dataset.origin === 'sharepoint' && liveSyncActive
+    dataset.origin === 'cloud'
+      ? syncedTime
+        ? `Cloud Live · MAJ ${syncedTime}`
+        : `Cloud Live · ${dataset.year}`
+      : dataset.origin === 'sharepoint' && liveSyncActive
       ? syncedTime
         ? `Live · MAJ ${syncedTime}`
         : `Live · ${dataset.year}`
@@ -50,9 +58,9 @@ export function TopBar({
             type="button"
             className="source-pill-btn pressable"
             onClick={onOpenSharePoint}
-            title="Configurer la source SharePoint & Live Sync"
+            title="Configurer la source SharePoint & Cloud Live"
           >
-            {dataset.origin === 'sharepoint' && liveSyncActive ? (
+            {isLive ? (
               <span className="live-dot" aria-hidden="true" />
             ) : (
               <span className={`source-dot ${dataset.origin}`} aria-hidden="true" />

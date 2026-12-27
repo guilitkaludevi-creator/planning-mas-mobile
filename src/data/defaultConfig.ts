@@ -52,13 +52,13 @@ export const DEFAULT_SHIFT_RULES: ShiftRule[] = [
     label: 'Poste M2 (Grande journée)',
     startTime: '08:00',
     endTime: '20:00',
-    pauseStart: '13:30',
-    pauseEnd: '14:30',
+    pauseStart: '13:00',
+    pauseEnd: '14:00',
     pauseMinutes: 60,
     netHours: 11.0,
     grossHours: 12.0,
     category: 'work',
-    groupBPauseOffsetMinutes: 0,
+    groupBPauseOffsetMinutes: 30, // M2a : 13h00-14h00 · M2b : 13h30-14h30
   },
   {
     code: 'M3',

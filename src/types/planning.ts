@@ -17,7 +17,7 @@ export interface ShiftRule {
   netHours: number;
   grossHours: number;
   category: ShiftCategory;
-  /** Décalage éventuel en minutes appliqué si Groupe B (0 par défaut selon la légende 2027) */
+  /** Décalage éventuel en minutes appliqué si Groupe B (ex. 30 min pour M2a 13h-14h -> M2b 13h30-14h30) */
   groupBPauseOffsetMinutes?: number;
 }
 
@@ -25,10 +25,16 @@ export interface DayEntry {
   date: string; // YYYY-MM-DD (temps local)
   rawValue: string;
   category: ShiftCategory;
-  shiftCode: string; // Ex: M1, M2, M3, RH, NT, CP, AM...
+  shiftCode: string; // Ex: M1, M2a, M2b, M3, RH, NT, CP, AM...
   baseShiftCode?: string; // Ex: M1 quand la cellule vaut "U3 M1 RCF" ou "M1 CP"
   motifCode?: string; // Ex: MT, AM, F, ABS, RCF, CP, PV, HS, TR, EF, EM
   motifLabel?: string; // Libellé humain du motif (ex: "Mi-temps", "Formation")
+  /** Titulaire malade / en formation / absent / remplacé dont l'horaire reste affiché en gris */
+  isGreyedOut?: boolean;
+  /** Motif remplacé lorsqu'il s'agit d'un vacataire actif (ex: "Arrêt maladie", "Congés payés") */
+  replacementReason?: string;
+  /** Semaine dans le cycle d'équité de 6 semaines (1 à 6) */
+  cycleWeekNumber?: number;
   label: string;
   startTime?: string;
   endTime?: string;
@@ -51,7 +57,7 @@ export interface Professional {
   lastName: string;
   role: string;
   defaultUnit: UnitId;
-  /** Phase / Groupe Pause & NetVie (A ou B) lu dans la colonne D ("Pause : A/B") */
+  /** Phase / Groupe Pause & NetVie de base (A ou B) lu dans la colonne D ("Pause : A/B") */
   defaultPhase?: NetVieGroup;
   /** Indique si la ligne appartient au bloc Remplacements / Vacataires */
   isVacataire?: boolean;
@@ -96,10 +102,11 @@ export interface PlanningDataset {
   year: number;
   title: string;
   updatedAt: string;
-  origin: 'demo' | 'excel' | 'sharepoint';
+  origin: 'demo' | 'excel' | 'sharepoint' | 'cloud';
   professionals: Professional[];
   availableMonths: number[]; // 1..12
   sheetNames: string[];
+  publishedBy?: string;
 }
 
 export interface ParsedSharePointUrl {

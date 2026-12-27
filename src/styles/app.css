@@ -112,6 +112,7 @@ button {
 .source-dot.demo { background: #f59e0b; }
 .source-dot.excel { background: #10b981; }
 .source-dot.sharepoint { background: #0284c7; }
+.source-dot.cloud { background: #10b981; }
 
 .topbar-actions {
   display: flex;
@@ -517,6 +518,73 @@ button {
 
 .hero-card.tone-absence {
   background: linear-gradient(155deg, var(--glass-bg-strong), var(--status-absence-bg));
+}
+
+/* Titulaire malade / en formation / absent / remplacé : horaire visible en gris */
+.hero-card.tone-greyed {
+  background: linear-gradient(155deg, rgba(226, 232, 240, 0.72), rgba(203, 213, 225, 0.56));
+  border-color: rgba(100, 116, 139, 0.35);
+}
+
+[data-theme='dark'] .hero-card.tone-greyed {
+  background: linear-gradient(155deg, rgba(51, 65, 85, 0.58), rgba(30, 41, 59, 0.62));
+  border-color: rgba(148, 163, 184, 0.30);
+}
+
+.hero-card.tone-greyed .hero-time-range,
+.mate-row.greyed .mate-time,
+.week-day-card.greyed .week-day-primary {
+  color: var(--ink-muted);
+}
+
+.mate-row.greyed,
+.week-day-card.greyed {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(100, 116, 139, 0.24);
+  opacity: 0.78;
+}
+
+.greyed-motif-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(100, 116, 139, 0.20);
+  color: var(--ink-secondary);
+}
+
+.replacement-reason-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(236, 72, 153, 0.12);
+  color: #be185d;
+}
+
+[data-theme='dark'] .replacement-reason-pill {
+  background: rgba(244, 114, 182, 0.18);
+  color: #fbcfe8;
+}
+
+.equity-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 13px;
+  background: var(--glass-bg-subtle);
+  border: 1px solid var(--glass-border-subtle);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
 }
 
 .hero-header {

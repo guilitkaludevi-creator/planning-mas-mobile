@@ -16,6 +16,7 @@ import {
   loadActiveSourceId,
   loadAzureConfig,
   loadCachedDataset,
+  loadEquityEnabled,
   loadLiveSyncEnabled,
   loadMappingConfig,
   loadPinnedProId,
@@ -25,6 +26,7 @@ import {
   saveActiveSourceId,
   saveAzureConfig,
   saveCachedDataset,
+  saveEquityEnabled,
   saveLiveSyncEnabled,
   saveMappingConfig,
   savePinnedProId,
@@ -44,6 +46,15 @@ import {
   signOutMicrosoft365,
 } from './services/sharepointClient';
 import { generateSampleWorkbook, parseWorkbookArrayBuffer } from './services/excelParser';
+import { applySixWeekEquity } from './services/equityEngine';
+import {
+  onFirebaseAdminChanged,
+  publishDatasetToCloud,
+  signInFirebaseAdmin,
+  signOutFirebaseAdmin,
+  subscribeToCloudPlanning,
+  type CloudSyncStatus,
+} from './services/firebaseClient';
 import { getTodayKey } from './utils/dateUtils';
 import { TopBar } from './components/TopBar';
 import { ProSearchBar, type ViewScope } from './components/ProSearchBar';
@@ -90,6 +101,9 @@ export function App() {
   const [netVieFilter, setNetVieFilter] = useState<NetVieGroup | 'ALL'>('ALL');
   const [isSyncing, setIsSyncing] = useState(false);
   const [liveSyncEnabled, setLiveSyncEnabled] = useState<boolean>(() => loadLiveSyncEnabled());
+  const [equityEnabled, setEquityEnabled] = useState<boolean>(() => loadEquityEnabled());
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('connecting');
+  const [cloudAdminEmail, setCloudAdminEmail] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const lastAutoSyncRef = useRef<number>(0);
 
@@ -122,6 +136,28 @@ export function App() {
     }
   }, [dataset, selectedProId, pinnedProId]);
 
+  // Écoute admin Firebase Auth
+  useEffect(() => {
+    return onFirebaseAdminChanged((user) => {
+      setCloudAdminEmail(user?.email ?? null);
+    });
+  }, []);
+
+  // Écoute temps réel Firestore : met à jour TOUS les téléphones sans configuration
+  useEffect(() => {
+    const unsub = subscribeToCloudPlanning(
+      (cloudDataset) => {
+        const withEquity = applySixWeekEquity(cloudDataset, shiftRules, equityEnabled);
+        setDataset(withEquity);
+        saveCachedDataset(withEquity);
+      },
+      (status) => {
+        setCloudStatus(status);
+      }
+    );
+    return unsub;
+  }, [shiftRules, equityEnabled]);
+
   const handleSyncSource = useCallback(
     async (source: SharePointSource, options?: { silent?: boolean }) => {
       const silent = Boolean(options?.silent);
@@ -137,6 +173,7 @@ export function App() {
             year: source.year,
             rules: shiftRules,
             mapping: mappingConfig,
+            equityEnabled,
           });
 
           setDataset(parsed);
@@ -150,8 +187,23 @@ export function App() {
           });
           setActiveSourceId(source.id);
           saveActiveSourceId(source.id);
+
+          // Si admin Firebase connecté, publier automatiquement vers tous les téléphones !
+          if (cloudAdminEmail) {
+            try {
+              await publishDatasetToCloud(parsed, cloudAdminEmail);
+            } catch {
+              // non bloquant en mode silencieux
+            }
+          }
+
           if (!silent) {
-            showToast(`Synchronisé en live : ${parsed.professionals.length} pros (${parsed.availableMonths.length} mois).`, 'success');
+            showToast(
+              cloudAdminEmail
+                ? `Synchronisé & publié Cloud : ${parsed.professionals.length} pros.`
+                : `Synchronisé en live : ${parsed.professionals.length} pros (${parsed.availableMonths.length} mois).`,
+              'success'
+            );
           }
         } catch (err) {
           if (!silent) {
@@ -186,6 +238,7 @@ export function App() {
           year: source.year,
           rules: shiftRules,
           mapping: mappingConfig,
+          equityEnabled,
         });
 
         setDataset(parsed);
@@ -199,6 +252,15 @@ export function App() {
         });
         setActiveSourceId(source.id);
         saveActiveSourceId(source.id);
+
+        if (cloudAdminEmail) {
+          try {
+            await publishDatasetToCloud(parsed, cloudAdminEmail);
+          } catch {
+            // non bloquant
+          }
+        }
+
         if (!silent) {
           showToast(`Synchronisé : ${parsed.professionals.length} pros (${parsed.availableMonths.length} mois).`, 'success');
         }
@@ -210,7 +272,7 @@ export function App() {
         if (!silent) setIsSyncing(false);
       }
     },
-    [azureConfig, shiftRules, mappingConfig, showToast]
+    [azureConfig, shiftRules, mappingConfig, equityEnabled, cloudAdminEmail, showToast]
   );
 
   const activeSource = useMemo(
@@ -435,6 +497,55 @@ export function App() {
     showToast(enabled ? 'Mise à jour en live activée (60 s).' : 'Mise à jour en live désactivée.', 'info');
   };
 
+  const handleToggleEquity = (enabled: boolean) => {
+    setEquityEnabled(enabled);
+    saveEquityEnabled(enabled);
+    setDataset((prev) => applySixWeekEquity(prev, shiftRules, enabled));
+    showToast(
+      enabled ? 'Équité A/B sur 6 semaines activée.' : 'Équité automatique désactivée.',
+      'info'
+    );
+  };
+
+  const handleCloudSignIn = async () => {
+    try {
+      const res = await signInFirebaseAdmin();
+      if (res === 'redirect') {
+        showToast('Redirection vers Google…', 'info');
+        return;
+      }
+      setCloudAdminEmail(res.email ?? 'Connecté');
+      showToast(`Admin connecté : ${res.email ?? 'OK'}`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erreur connexion Admin Firebase.', 'error');
+    }
+  };
+
+  const handleCloudSignOut = async () => {
+    await signOutFirebaseAdmin();
+    setCloudAdminEmail(null);
+    showToast('Déconnecté de l’admin Cloud.', 'info');
+  };
+
+  const handleCloudPublish = async () => {
+    if (!cloudAdminEmail) {
+      showToast('Connectez-vous en tant qu’admin Google d’abord.', 'error');
+      return;
+    }
+    setIsSyncing(true);
+    try {
+      const res = await publishDatasetToCloud(dataset, cloudAdminEmail);
+      showToast(
+        `Publié sur tous les téléphones : ${res.proCount} pros (${res.monthCount} mois).`,
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erreur de publication Cloud.', 'error');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
   const handleUpdateShiftRules = (nextRules: ShiftRule[]) => {
     setShiftRules(nextRules);
     saveShiftRules(nextRules);
@@ -557,7 +668,14 @@ export function App() {
             mappingConfig={mappingConfig}
             isSyncing={isSyncing}
             liveSyncEnabled={liveSyncEnabled}
+            equityEnabled={equityEnabled}
+            cloudStatus={cloudStatus}
+            cloudAdminEmail={cloudAdminEmail}
             onToggleLiveSync={handleToggleLiveSync}
+            onToggleEquity={handleToggleEquity}
+            onCloudSignIn={handleCloudSignIn}
+            onCloudSignOut={handleCloudSignOut}
+            onCloudPublish={handleCloudPublish}
             onAddSource={handleAddSource}
             onSelectSource={handleSelectSource}
             onDeleteSource={handleDeleteSource}

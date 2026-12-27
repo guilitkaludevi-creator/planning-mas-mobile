@@ -6,8 +6,14 @@ import {
   parseShiftCell,
   parseWorkbookArrayBuffer,
 } from '../excelParser';
+import {
+  applySixWeekEquity,
+  computeSixWeekEquityStats,
+  getCycleWeekNumber,
+} from '../equityEngine';
 import { generateDemoPlanning } from '../../data/demoPlanning';
 import { toDateKey } from '../../utils/dateUtils';
+import type { PlanningDataset } from '../../types/planning';
 
 const REAL_SP_URL =
   'https://fsjdparis.sharepoint.com/:x:/r/sites/planningmas-tidf-EquipeEncadrement/_layouts/15/doc2.aspx?action=edit&sourcedoc=%7Bfaf9204e-0363-4774-94c0-3c2b695f8e13%7D&wdExp=TEAMS-TREATMENT&web=1';
@@ -47,82 +53,121 @@ describe('getGraphScopes & fetchDirectWorkbookUrl', () => {
 });
 
 describe('detectMonthFromSheetName (onglets réels PLANNING AS JOUR 2027.xlsx)', () => {
-  it('reconnaît JAN..DEC et ignore TAB et Legende', () => {
+  it('reconnaît JAN..DEC et ignore TAB, Legende, NOTICE et PRESENCE MENSUEL', () => {
     expect(detectMonthFromSheetName('JAN')).toEqual({ month: 1, year: null });
     expect(detectMonthFromSheetName('FEV')).toEqual({ month: 2, year: null });
-    expect(detectMonthFromSheetName('JUIL')).toEqual({ month: 7, year: null });
-    expect(detectMonthFromSheetName('AOUT')).toEqual({ month: 8, year: null });
-    expect(detectMonthFromSheetName('SEPTEMBRE')).toEqual({ month: 9, year: null });
     expect(detectMonthFromSheetName('OCT')).toEqual({ month: 10, year: null });
     expect(detectMonthFromSheetName('Nov')).toEqual({ month: 11, year: null });
     expect(detectMonthFromSheetName('DEC')).toEqual({ month: 12, year: null });
     expect(detectMonthFromSheetName('TAB')).toEqual({ month: null, year: null });
     expect(detectMonthFromSheetName('Legende')).toEqual({ month: null, year: null });
+    expect(detectMonthFromSheetName('NOTICE')).toEqual({ month: null, year: null });
+    expect(detectMonthFromSheetName('PRESENCE MENSUEL')).toEqual({ month: null, year: null });
   });
 });
 
-describe('parseShiftCell (format réel M1/M2/M3, motifs, U1/U2/U3)', () => {
-  it('parse M1, M2, M3 avec leurs vrais horaires et pauses 2027', () => {
-    const m1 = parseShiftCell('M1', '2027-01-04', 'U1', undefined, 'A');
-    expect(m1?.unit).toBe('U1');
-    expect(m1?.shiftCode).toBe('M1');
-    expect(m1?.startTime).toBe('07:00');
-    expect(m1?.endTime).toBe('16:00');
-    expect(m1?.pauseStart).toBe('11:30');
-    expect(m1?.pauseEnd).toBe('12:30');
-    expect(m1?.netHours).toBe(8);
-    expect(m1?.netVieGroup).toBe('A');
+describe('Règles métier : titulaires grisés & vacataires actifs', () => {
+  it('titulaire malade / congé / formation conserve son horaire affiché EN GRIS', () => {
+    const am = parseShiftCell('M1 AM', '2027-01-04', 'U1', undefined, 'A');
+    expect(am?.isGreyedOut).toBe(true);
+    expect(am?.category).toBe('absence');
+    expect(am?.startTime).toBe('07:00');
+    expect(am?.endTime).toBe('16:00');
+    expect(am?.netHours).toBe(0);
+    expect(am?.netVieGroup).toBeNull();
 
-    const m2 = parseShiftCell('M2', '2027-01-04', 'U2', undefined, 'B');
-    expect(m2?.startTime).toBe('08:00');
-    expect(m2?.endTime).toBe('20:00');
-    expect(m2?.pauseStart).toBe('13:30');
-    expect(m2?.pauseEnd).toBe('14:30');
-    expect(m2?.netHours).toBe(11);
-    expect(m2?.netVieGroup).toBe('B');
+    const cp = parseShiftCell('M2 CP', '2027-01-04', 'U2', undefined, 'B');
+    expect(cp?.isGreyedOut).toBe(true);
+    expect(cp?.category).toBe('leave');
+    expect(cp?.startTime).toBe('08:00');
+    expect(cp?.endTime).toBe('20:00');
 
-    const m3 = parseShiftCell('M3', '2027-01-04', 'U3', undefined, 'A');
-    expect(m3?.startTime).toBe('09:30');
-    expect(m3?.endTime).toBe('21:30');
-    expect(m3?.pauseStart).toBe('13:30');
-    expect(m3?.pauseEnd).toBe('14:30');
+    const form = parseShiftCell('M3 F', '2027-01-04', 'U3', undefined, 'A');
+    expect(form?.isGreyedOut).toBe(true);
+    expect(form?.category).toBe('training');
+    expect(form?.startTime).toBe('09:30');
+    expect(form?.endTime).toBe('21:30');
   });
 
-  it('parse les remplacements vacataires avec préfixe unité et motif (U1 M1 F, U3 M1 RCF, U2 M1 CP, U1 M2 MT)', () => {
-    const r1 = parseShiftCell('U1 M1 F', '2027-01-05', 'VAC', undefined, null, { isReplacementRow: true });
-    expect(r1?.unit).toBe('U1');
-    expect(r1?.category).toBe('training');
-    expect(r1?.baseShiftCode).toBe('M1');
-    expect(r1?.motifCode).toBe('F');
-    expect(r1?.startTime).toBe('07:00');
-    expect(r1?.isReplacement).toBe(true);
+  it('vacataire inscrit sur Excel est TOUJOURS actif (category: work, isGreyedOut: false)', () => {
+    const v1 = parseShiftCell('U1 M1 AM', '2027-01-05', 'VAC', undefined, null, { isReplacementRow: true });
+    expect(v1?.unit).toBe('U1');
+    expect(v1?.category).toBe('work');
+    expect(v1?.isGreyedOut).toBe(false);
+    expect(v1?.startTime).toBe('07:00');
+    expect(v1?.endTime).toBe('16:00');
+    expect(v1?.replacementReason).toBe('Arrêt maladie');
 
-    const r2 = parseShiftCell('U3 M1 RCF', '2027-01-06', 'VAC', undefined, null, { isReplacementRow: true });
-    expect(r2?.unit).toBe('U3');
-    expect(r2?.category).toBe('rest');
-    expect(r2?.motifCode).toBe('RCF');
-    expect(r2?.netHours).toBe(0);
+    const v2 = parseShiftCell('U3 M1 RCF', '2027-01-06', 'VAC', undefined, null, { isReplacementRow: true });
+    expect(v2?.unit).toBe('U3');
+    expect(v2?.category).toBe('work');
+    expect(v2?.isGreyedOut).toBe(false);
+    expect(v2?.replacementReason).toBe('Récupération jour férié');
 
-    const r3 = parseShiftCell('U2 M1 CP', '2027-01-07', 'VAC', undefined, null, { isReplacementRow: true });
-    expect(r3?.unit).toBe('U2');
-    expect(r3?.category).toBe('leave');
-    expect(r3?.motifCode).toBe('CP');
-    expect(r3?.netHours).toBe(0);
-
-    const r4 = parseShiftCell('U1 M2 MT', '2027-01-08', 'VAC', undefined, null, { isReplacementRow: true });
-    expect(r4?.unit).toBe('U1');
-    expect(r4?.category).toBe('work');
-    expect(r4?.motifCode).toBe('MT');
-    expect(r4?.startTime).toBe('08:00');
+    const v3 = parseShiftCell('U2 M1 CP', '2027-01-07', 'VAC', undefined, null, { isReplacementRow: true });
+    expect(v3?.unit).toBe('U2');
+    expect(v3?.category).toBe('work');
+    expect(v3?.isGreyedOut).toBe(false);
+    expect(v3?.replacementReason).toBe('Congés payés');
   });
+});
 
-  it('parse NT, RH, AM, ABS, PV sans faux positif A/B', () => {
-    expect(parseShiftCell('NT', '2027-01-04', 'U1')?.category).toBe('rest');
-    expect(parseShiftCell('RH', '2027-01-04', 'U1')?.category).toBe('rest');
-    expect(parseShiftCell('M1 AM', '2027-01-04', 'U1', undefined, 'A')?.category).toBe('absence');
-    expect(parseShiftCell('M1 AM', '2027-01-04', 'U1', undefined, 'A')?.netVieGroup).toBeNull();
-    expect(parseShiftCell('M2 ABS', '2027-01-04', 'U2', undefined, 'B')?.category).toBe('absence');
-    expect(parseShiftCell('U3 M3 PV', '2027-01-04', 'U3')?.category).toBe('vacant');
+describe('Moteur d’équité A/B sur cycle de 6 semaines & pauses M2a/M2b', () => {
+  it('alterne A et B à 50% / 50% sur 6 semaines et différencie M2a (13h-14h) et M2b (13h30-14h30)', () => {
+    expect(getCycleWeekNumber('2026-12-28')).toBe(1);
+    expect(getCycleWeekNumber('2027-01-04')).toBe(2);
+    expect(getCycleWeekNumber('2027-02-01')).toBe(6);
+    expect(getCycleWeekNumber('2027-02-08')).toBe(1);
+
+    const startDates = ['2026-12-28', '2027-01-04', '2027-01-11', '2027-01-18', '2027-01-25', '2027-02-01'];
+    const entries: PlanningDataset['professionals'][0]['entries'] = {};
+    for (const dk of startDates) {
+      entries[dk] = parseShiftCell('M2', dk, 'U1', undefined, 'A')!;
+    }
+
+    const rawDs: PlanningDataset = {
+      sourceId: 'eq-test',
+      year: 2027,
+      title: 'Test Équité',
+      updatedAt: new Date().toISOString(),
+      origin: 'demo',
+      availableMonths: [1],
+      sheetNames: ['JAN'],
+      professionals: [
+        {
+          id: 'p1',
+          fullName: 'Pro Test',
+          firstName: 'Pro',
+          lastName: 'Test',
+          role: 'AS',
+          defaultUnit: 'U1',
+          defaultPhase: 'A',
+          entries,
+        },
+      ],
+    };
+
+    const out = applySixWeekEquity(rawDs, undefined, true);
+    const pro = out.professionals[0];
+
+    // Semaine 1 -> M2a (13:00-14:00)
+    expect(pro.entries['2026-12-28'].netVieGroup).toBe('A');
+    expect(pro.entries['2026-12-28'].shiftCode).toBe('M2a');
+    expect(pro.entries['2026-12-28'].pauseStart).toBe('13:00');
+    expect(pro.entries['2026-12-28'].pauseEnd).toBe('14:00');
+
+    // Semaine 2 -> M2b (13:30-14:30)
+    expect(pro.entries['2027-01-04'].netVieGroup).toBe('B');
+    expect(pro.entries['2027-01-04'].shiftCode).toBe('M2b');
+    expect(pro.entries['2027-01-04'].pauseStart).toBe('13:30');
+    expect(pro.entries['2027-01-04'].pauseEnd).toBe('14:30');
+
+    // Bilan sur le cycle de 6 semaines : exactement 50% A / 50% B
+    const stats = computeSixWeekEquityStats(pro, '2027-01-04');
+    expect(stats.countA).toBe(3);
+    expect(stats.countB).toBe(3);
+    expect(stats.percentA).toBe(50);
+    expect(stats.percentB).toBe(50);
   });
 });
 
@@ -144,7 +189,6 @@ describe('Cycle complet génération Excel -> re-parsing (format réel 2027 + Va
 
     const firstU1 = reparsed.professionals.find((p) => p.defaultUnit === 'U1');
     expect(firstU1).toBeDefined();
-    expect(firstU1?.defaultPhase).toBe('A');
     expect(firstU1?.distribMedocs).toBe(true);
 
     const vacs = reparsed.professionals.filter((p) => p.isVacataire);

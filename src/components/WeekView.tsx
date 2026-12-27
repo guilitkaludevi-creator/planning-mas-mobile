@@ -249,13 +249,14 @@ export function WeekView({
           const dt = fromDateKey(k);
           const e = selectedPro.entries[k];
           const isToday = k === todayKey;
-          const isWork = e && (e.category === 'work' || e.category === 'training');
+          const isWork = e && !e.isGreyedOut && (e.category === 'work' || e.category === 'training');
+          const isGreyed = Boolean(e?.isGreyedOut);
 
           return (
             <button
               key={k}
               type="button"
-              className={`glass-card week-day-card pressable pressable-hover ${isToday ? 'today' : ''}`}
+              className={`glass-card week-day-card pressable pressable-hover ${isToday ? 'today' : ''} ${isGreyed ? 'greyed' : ''}`}
               onClick={() => onOpenDay(k)}
             >
               <div className="week-day-date tabular-nums">
@@ -268,6 +269,19 @@ export function WeekView({
                   <span className="week-day-primary" style={{ color: 'var(--ink-muted)' }}>
                     Non renseigné
                   </span>
+                ) : isGreyed ? (
+                  <>
+                    <div className="week-day-primary tabular-nums">
+                      <ShiftCodePill code={e.shiftCode} />
+                      <span>
+                        {e.startTime && e.endTime ? `${e.startTime} – ${e.endTime}` : e.label}
+                      </span>
+                      <span className="greyed-motif-pill">{e.motifLabel || e.label}</span>
+                    </div>
+                    <div className="week-day-secondary">
+                      Horaire initial en gris · {e.motifLabel || e.label}
+                    </div>
+                  </>
                 ) : isWork ? (
                   <>
                     <div className="week-day-primary tabular-nums">

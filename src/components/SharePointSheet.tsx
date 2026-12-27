@@ -34,7 +34,14 @@ interface SharePointSheetProps {
   mappingConfig: ParserMappingConfig;
   isSyncing: boolean;
   liveSyncEnabled: boolean;
+  equityEnabled: boolean;
+  cloudStatus: string;
+  cloudAdminEmail: string | null;
   onToggleLiveSync: (enabled: boolean) => void;
+  onToggleEquity: (enabled: boolean) => void;
+  onCloudSignIn: () => Promise<void>;
+  onCloudSignOut: () => Promise<void>;
+  onCloudPublish: () => Promise<void>;
   onAddSource: (source: Omit<SharePointSource, 'id'>) => void;
   onSelectSource: (sourceId: string) => void;
   onDeleteSource: (sourceId: string) => void;
@@ -61,7 +68,14 @@ export function SharePointSheet({
   mappingConfig,
   isSyncing,
   liveSyncEnabled,
+  equityEnabled,
+  cloudStatus,
+  cloudAdminEmail,
   onToggleLiveSync,
+  onToggleEquity,
+  onCloudSignIn,
+  onCloudSignOut,
+  onCloudPublish,
   onAddSource,
   onSelectSource,
   onDeleteSource,
@@ -168,6 +182,82 @@ export function SharePointSheet({
 
   return (
     <div className="view-stack">
+      {/* 0. Diffusion temps réel Firebase / Firestore (tous les téléphones sans config) */}
+      <section className="glass-card section-card">
+        <div className="section-header">
+          <h2 className="section-title">
+            <Cloud size={17} />
+            Synchro Cloud (Tous les téléphones)
+          </h2>
+          <span className={`status-badge ${cloudStatus === 'live' ? 'ok' : 'warn'}`}>
+            {cloudStatus === 'live'
+              ? 'Cloud Live'
+              : cloudStatus === 'connecting'
+              ? 'Connexion…'
+              : cloudStatus === 'empty'
+              ? 'En attente'
+              : 'Hors ligne'}
+          </span>
+        </div>
+
+        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+          Grâce à <strong>Firebase Firestore</strong>, les pros n’ont rien à configurer sur leur téléphone :
+          dès que vous (cadre/admin) publiez ou synchronisez depuis SharePoint, <strong>tous les téléphones se mettent à jour instantanément</strong>.
+        </p>
+
+        {cloudAdminEmail ? (
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-secondary)' }}>
+            Admin connecté : {cloudAdminEmail} (publication auto activée)
+          </div>
+        ) : null}
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {!cloudAdminEmail ? (
+            <button type="button" className="btn btn-sm btn-primary pressable" onClick={onCloudSignIn}>
+              Connexion Admin (Google)
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary pressable"
+                onClick={onCloudPublish}
+                disabled={isSyncing}
+              >
+                <Upload size={14} />
+                Publier vers tous les téléphones
+              </button>
+              <button type="button" className="btn btn-sm btn-danger pressable" onClick={onCloudSignOut}>
+                Déconnexion Admin
+              </button>
+            </>
+          )}
+        </div>
+
+        <label
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 9,
+            padding: '10px 12px',
+            borderRadius: 14,
+            background: 'var(--glass-bg-subtle)',
+            border: '1px solid var(--glass-border-subtle)',
+            fontSize: 12.5,
+            fontWeight: 700,
+            color: 'var(--ink-primary)',
+            cursor: 'pointer',
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={equityEnabled}
+            onChange={(e) => onToggleEquity(e.target.checked)}
+          />
+          <span>Équité A/B automatique sur cycle de 6 semaines (M2a 13h–14h · M2b 13h30–14h30)</span>
+        </label>
+      </section>
+
       {/* 1. Sources SharePoint multi-années */}
       <section className="glass-card section-card">
         <div className="section-header">

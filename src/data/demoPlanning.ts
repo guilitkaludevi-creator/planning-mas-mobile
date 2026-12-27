@@ -1,6 +1,7 @@
 import type { DayEntry, NetVieGroup, PlanningDataset, Professional, ShiftRule, UnitId } from '../types/planning';
 import { getDaysInMonth, toDateKey } from '../utils/dateUtils';
 import { DEFAULT_SHIFT_RULES, MOTIF_LABELS } from './defaultConfig';
+import { applySixWeekEquity } from '../services/equityEngine';
 
 interface DemoProSeed {
   id: string;
@@ -180,7 +181,7 @@ export function generateDemoPlanning(year = 2027, rules: ShiftRule[] = DEFAULT_S
     }
   }
 
-  return {
+  const rawDemo: PlanningDataset = {
     sourceId: 'demo-mas-2027',
     year,
     title: `PLANNING AS JOUR ${year} (Démo)`,
@@ -190,4 +191,5 @@ export function generateDemoPlanning(year = 2027, rules: ShiftRule[] = DEFAULT_S
     availableMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
     sheetNames: ['JAN', 'FEV', 'MARS', 'AVRIL', 'MAI', 'JUIN', 'JUIL', 'AOUT', 'SEPTEMBRE', 'OCT', 'Nov', 'DEC'],
   };
+  return applySixWeekEquity(rawDemo, rules, true);
 }
