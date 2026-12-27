@@ -22,7 +22,7 @@ import type {
   SharePointSource,
   ShiftRule,
 } from '../types/planning';
-import { parseSharePointUrl } from '../services/sharepointClient';
+import { getAppRedirectUri, parseSharePointUrl } from '../services/sharepointClient';
 
 interface SharePointSheetProps {
   sources: SharePointSource[];
@@ -36,8 +36,9 @@ interface SharePointSheetProps {
   onAddSource: (source: Omit<SharePointSource, 'id'>) => void;
   onSelectSource: (sourceId: string) => void;
   onDeleteSource: (sourceId: string) => void;
+  onUpdateSourceDirectUrl: (sourceId: string, directSyncUrl: string) => void;
   onSaveAzureConfig: (config: AzureAuthConfig) => void;
-  onSignIn: () => Promise<void>;
+  onSignIn: (configOverride?: AzureAuthConfig) => Promise<void>;
   onSignOut: () => Promise<void>;
   onSyncSource: (source: SharePointSource) => Promise<void>;
   onImportExcelFile: (file: File) => Promise<void>;
@@ -60,6 +61,7 @@ export function SharePointSheet({
   onAddSource,
   onSelectSource,
   onDeleteSource,
+  onUpdateSourceDirectUrl,
   onSaveAzureConfig,
   onSignIn,
   onSignOut,
@@ -75,19 +77,22 @@ export function SharePointSheet({
   const [newLabel, setNewLabel] = useState('');
   const [newYear, setNewYear] = useState(String(new Date().getFullYear() + 1));
   const [newUrl, setNewUrl] = useState('');
+  const [newDirectUrl, setNewDirectUrl] = useState('');
   const [urlError, setUrlError] = useState('');
+  const [editingDirectId, setEditingDirectId] = useState<string | null>(null);
+  const [directUrlDraft, setDirectUrlDraft] = useState('');
 
+  const [loginHintDraft, setLoginHintDraft] = useState(azureConfig.loginHint ?? '');
   const [clientIdDraft, setClientIdDraft] = useState(azureConfig.clientId);
   const [tenantIdDraft, setTenantIdDraft] = useState(azureConfig.tenantId);
+  const [includeSitesDraft, setIncludeSitesDraft] = useState(Boolean(azureConfig.includeSitesScope));
   const [showDsiGuide, setShowDsiGuide] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [copiedRedirect, setCopiedRedirect] = useState(false);
+  const [copiedDsiMessage, setCopiedDsiMessage] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const redirectUri =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname.replace(/index\.html$/, '')}`
-      : 'http://localhost:5173/';
+  const redirectUri = getAppRedirectUri();
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,10 +111,12 @@ export function SharePointSheet({
       label: newLabel.trim() || `Planning MAS ${yearNum}`,
       year: yearNum,
       url: newUrl.trim(),
+      directSyncUrl: newDirectUrl.trim() || undefined,
       sourceType: 'sharepoint',
     });
     setNewLabel('');
     setNewUrl('');
+    setNewDirectUrl('');
     setNewYear(String(yearNum + 1));
     setShowAddForm(false);
   };
@@ -118,6 +125,26 @@ export function SharePointSheet({
     navigator.clipboard?.writeText(redirectUri).then(() => {
       setCopiedRedirect(true);
       setTimeout(() => setCopiedRedirect(false), 1800);
+    });
+  };
+
+  const handleCopyDsiRequest = () => {
+    const emailLine = loginHintDraft.trim() ? ` (compte concerné : ${loginHintDraft.trim()})` : '';
+    const msg = [
+      'Bonjour,',
+      `Pour connecter notre petite application web mobile de lecture du planning SharePoint MAS${emailLine}, pourriez-vous créer (ou autoriser) une inscription d’application dans Microsoft Entra ID ?`,
+      '',
+      '- Nom : Planning MAS Mobile',
+      '- Type de plateforme : Single-page application (SPA)',
+      `- URI de redirection : ${redirectUri}`,
+      '- Autorisations API Microsoft Graph (déléguées, lecture seule) : User.Read, Files.Read.All (et optionnellement Sites.Read.All si lien doc2.aspx)',
+      '- À nous transmettre : l’ID d’application (client) et l’ID de locataire (tenant).',
+      '',
+      'Merci beaucoup !',
+    ].join('\n');
+    navigator.clipboard?.writeText(msg).then(() => {
+      setCopiedDsiMessage(true);
+      setTimeout(() => setCopiedDsiMessage(false), 2200);
     });
   };
 
@@ -198,6 +225,16 @@ export function SharePointSheet({
                 required
               />
             </label>
+            <label className="field-label">
+              URL directe Power Automate / .xlsx (optionnel, sans Client ID Azure)
+              <input
+                type="url"
+                className="glass-input field-input"
+                placeholder="https://prod-xx.westeurope.logic.azure.com/..."
+                value={newDirectUrl}
+                onChange={(e) => setNewDirectUrl(e.target.value)}
+              />
+            </label>
             {urlError && (
               <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--status-absence)' }}>{urlError}</div>
             )}
@@ -242,6 +279,43 @@ export function SharePointSheet({
                   </div>
                 )}
 
+                {src.directSyncUrl && (
+                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--status-rest)' }}>
+                    Synchro directe Power Automate / .xlsx configurée
+                  </div>
+                )}
+
+                {editingDirectId === src.id ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <input
+                      type="url"
+                      className="glass-input field-input"
+                      placeholder="https://... (URL HTTPS Power Automate renvoyant le .xlsx)"
+                      value={directUrlDraft}
+                      onChange={(e) => setDirectUrlDraft(e.target.value)}
+                    />
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary pressable"
+                        onClick={() => {
+                          onUpdateSourceDirectUrl(src.id, directUrlDraft);
+                          setEditingDirectId(null);
+                        }}
+                      >
+                        Enregistrer
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-glass pressable"
+                        onClick={() => setEditingDirectId(null)}
+                      >
+                        Annuler
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
                 <div className="sp-source-actions">
                   {!isActive && (
                     <button
@@ -260,6 +334,16 @@ export function SharePointSheet({
                   >
                     <RefreshCw size={13} className={isSyncing ? 'spinning' : ''} />
                     Synchroniser
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-glass pressable"
+                    onClick={() => {
+                      setEditingDirectId(editingDirectId === src.id ? null : src.id);
+                      setDirectUrlDraft(src.directSyncUrl ?? '');
+                    }}
+                  >
+                    Lien direct
                   </button>
                   <a
                     href={src.url}
@@ -300,6 +384,11 @@ export function SharePointSheet({
           </span>
         </div>
 
+        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+          Pour votre sécurité (et la double authentification Microsoft), la connexion se fait sur la page officielle{' '}
+          <strong>login.microsoftonline.com</strong>. Votre mot de passe n’est jamais saisi ni stocké dans cette application.
+        </p>
+
         {msalAccountName && (
           <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-secondary)' }}>
             Compte : {msalAccountName}
@@ -307,6 +396,16 @@ export function SharePointSheet({
         )}
 
         <div className="form-grid">
+          <label className="field-label">
+            Email professionnel Microsoft 365 (stocké uniquement sur cet appareil)
+            <input
+              type="email"
+              className="glass-input field-input"
+              placeholder="prenom.nom@organisation.fr"
+              value={loginHintDraft}
+              onChange={(e) => setLoginHintDraft(e.target.value)}
+            />
+          </label>
           <label className="field-label">
             Client ID (Application Entra ID / Azure AD)
             <input
@@ -318,25 +417,63 @@ export function SharePointSheet({
             />
           </label>
           <label className="field-label">
-            Tenant ID (ou « common »)
+            Tenant ID (ou « organizations »)
             <input
               type="text"
               className="glass-input field-input"
-              placeholder="common"
+              placeholder="organizations"
               value={tenantIdDraft}
               onChange={(e) => setTenantIdDraft(e.target.value)}
             />
+          </label>
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              fontSize: 12,
+              fontWeight: 600,
+              color: 'var(--ink-secondary)',
+              cursor: 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={includeSitesDraft}
+              onChange={(e) => setIncludeSitesDraft(e.target.checked)}
+            />
+            Activer la permission Sites.Read.All (fallback lien doc2.aspx)
           </label>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <button
               type="button"
               className="btn btn-sm btn-glass pressable"
-              onClick={() => onSaveAzureConfig({ clientId: clientIdDraft.trim(), tenantId: tenantIdDraft.trim() || 'common' })}
+              onClick={() =>
+                onSaveAzureConfig({
+                  clientId: clientIdDraft.trim(),
+                  tenantId: tenantIdDraft.trim() || 'organizations',
+                  loginHint: loginHintDraft.trim(),
+                  includeSitesScope: includeSitesDraft,
+                })
+              }
             >
-              Enregistrer les IDs
+              Enregistrer les réglages
             </button>
             {!msalAccountName ? (
-              <button type="button" className="btn btn-sm btn-primary pressable" onClick={onSignIn}>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary pressable"
+                onClick={() => {
+                  const nextConfig: AzureAuthConfig = {
+                    clientId: clientIdDraft.trim(),
+                    tenantId: tenantIdDraft.trim() || 'organizations',
+                    loginHint: loginHintDraft.trim(),
+                    includeSitesScope: includeSitesDraft,
+                  };
+                  onSaveAzureConfig(nextConfig);
+                  void onSignIn(nextConfig);
+                }}
+              >
                 Se connecter Microsoft 365
               </button>
             ) : (
@@ -344,6 +481,22 @@ export function SharePointSheet({
                 Se déconnecter
               </button>
             )}
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <a
+              href="https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-sm btn-glass pressable"
+              style={{ textDecoration: 'none' }}
+            >
+              <ExternalLink size={13} />
+              Ouvrir Entra ID (Azure)
+            </a>
+            <button type="button" className="btn btn-sm btn-glass pressable" onClick={handleCopyDsiRequest}>
+              <Copy size={13} />
+              {copiedDsiMessage ? 'Demande copiée !' : 'Copier la demande DSI'}
+            </button>
           </div>
         </div>
 
@@ -361,19 +514,19 @@ export function SharePointSheet({
           }}
           onClick={() => setShowDsiGuide((v) => !v)}
         >
-          <span>Guide DSI pour activer la lecture directe SharePoint</span>
+          <span>Guide Entra ID / DSI (lecture directe SharePoint)</span>
           {showDsiGuide ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
         </button>
 
         {showDsiGuide && (
           <div className="disclosure-body">
             <div>
-              <strong>1.</strong> Dans Entra ID (portal.azure.com), créer une inscription d’application de type{' '}
-              <em>Single-page application (SPA)</em>.
+              <strong>1.</strong> Sur portal.azure.com → <em>Inscriptions d’applications</em>, créer une app de type{' '}
+              <em>Single-page application (SPA)</em> (sur mobile/PWA la connexion utilise automatiquement la redirection).
             </div>
             <div>
-              <strong>2.</strong> Ajouter l’URI de redirection :
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+              <strong>2.</strong> Ajouter l’URI de redirection exacte :
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
                 <span className="code-chip">{redirectUri}</span>
                 <button type="button" className="btn btn-sm btn-glass pressable" onClick={handleCopyRedirect}>
                   <Copy size={12} />
@@ -383,11 +536,12 @@ export function SharePointSheet({
             </div>
             <div>
               <strong>3.</strong> Autorisations API Microsoft Graph (déléguées) :{' '}
-              <span className="code-chip">User.Read</span> <span className="code-chip">Files.Read</span>{' '}
-              <span className="code-chip">Sites.Read.All</span>.
+              <span className="code-chip">User.Read</span> <span className="code-chip">Files.Read.All</span>{' '}
+              (optionnel : <span className="code-chip">Sites.Read.All</span>).
             </div>
             <div>
-              <strong>4.</strong> Copier l’ID d’application (client) ci-dessus et cliquer sur « Se connecter Microsoft 365 ».
+              <strong>4.</strong> Copier l’ID d’application (client) ci-dessus puis cliquer sur{' '}
+              <strong>« Se connecter Microsoft 365 »</strong>.
             </div>
           </div>
         )}

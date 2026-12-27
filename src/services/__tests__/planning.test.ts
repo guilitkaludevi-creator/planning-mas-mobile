@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSharePointUrl } from '../sharepointClient';
+import { fetchDirectWorkbookUrl, getGraphScopes, parseSharePointUrl } from '../sharepointClient';
 import {
   detectMonthFromSheetName,
   generateSampleWorkbook,
@@ -35,6 +35,23 @@ describe('parseSharePointUrl', () => {
   it('rejette une URL non-SharePoint ou invalide', () => {
     expect(parseSharePointUrl('pas-une-url').isValid).toBe(false);
     expect(parseSharePointUrl('https://example.com/file.xlsx').isValid).toBe(false);
+  });
+});
+
+describe('getGraphScopes & fetchDirectWorkbookUrl', () => {
+  it('utilise les scopes minimaux par défaut et ajoute Sites.Read.All si demandé', () => {
+    expect(getGraphScopes({ clientId: 'abc', tenantId: 'organizations' })).toEqual([
+      'User.Read',
+      'Files.Read.All',
+    ]);
+    expect(
+      getGraphScopes({ clientId: 'abc', tenantId: 'organizations', includeSitesScope: true })
+    ).toEqual(['User.Read', 'Files.Read.All', 'Sites.Read.All']);
+  });
+
+  it('exige https:// pour les URLs directes Power Automate', async () => {
+    await expect(fetchDirectWorkbookUrl('http://example.com/file.xlsx')).rejects.toThrow(/https:\/\//);
+    await expect(fetchDirectWorkbookUrl('pas-une-url')).rejects.toThrow(/invalide/);
   });
 });
 

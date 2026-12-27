@@ -55,6 +55,8 @@ export interface SharePointSource {
   label: string;
   year: number;
   url: string;
+  /** Optionnel : URL directe HTTPS (ex. flux Power Automate) renvoyant le fichier .xlsx sans Client ID Azure */
+  directSyncUrl?: string;
   lastSyncedAt?: string;
   isDefault?: boolean;
   sourceType: 'sharepoint' | 'excel' | 'demo';
@@ -71,6 +73,10 @@ export interface ParserMappingConfig {
 export interface AzureAuthConfig {
   clientId: string;
   tenantId: string;
+  /** Email pro sauvegardé uniquement en localStorage pour pré-remplir la page Microsoft 365 */
+  loginHint?: string;
+  /** Ajouter le scope Sites.Read.All (utile pour le fallback site + GUID doc2.aspx) */
+  includeSitesScope?: boolean;
 }
 
 export interface PlanningDataset {

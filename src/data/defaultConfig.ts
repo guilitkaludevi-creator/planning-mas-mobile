@@ -17,7 +17,9 @@ export const DEFAULT_SOURCES: SharePointSource[] = [
 
 export const DEFAULT_AZURE_CONFIG: AzureAuthConfig = {
   clientId: import.meta.env.VITE_AZURE_CLIENT_ID || '',
-  tenantId: import.meta.env.VITE_AZURE_TENANT_ID || 'common',
+  tenantId: import.meta.env.VITE_AZURE_TENANT_ID || 'organizations',
+  loginHint: '',
+  includeSitesScope: false,
 };
 
 export const DEFAULT_MAPPING_CONFIG: ParserMappingConfig = {

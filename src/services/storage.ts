@@ -96,7 +96,9 @@ export function loadAzureConfig(): AzureAuthConfig {
   const saved = safeGet<Partial<AzureAuthConfig>>(KEYS.azureConfig, {});
   return {
     clientId: saved.clientId ?? DEFAULT_AZURE_CONFIG.clientId,
-    tenantId: saved.tenantId || DEFAULT_AZURE_CONFIG.tenantId || 'common',
+    tenantId: saved.tenantId || DEFAULT_AZURE_CONFIG.tenantId || 'organizations',
+    loginHint: saved.loginHint ?? '',
+    includeSitesScope: Boolean(saved.includeSitesScope),
   };
 }
 

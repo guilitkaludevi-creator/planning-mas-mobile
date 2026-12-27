@@ -1,7 +1,48 @@
 import { PublicClientApplication, type AccountInfo, type AuthenticationResult } from '@azure/msal-browser';
 import type { AzureAuthConfig, ParsedSharePointUrl } from '../types/planning';
 
-const GRAPH_SCOPES = ['User.Read', 'Files.Read', 'Sites.Read.All'];
+const BASE_GRAPH_SCOPES = ['User.Read', 'Files.Read.All'];
+
+export function getGraphScopes(config: AzureAuthConfig): string[] {
+  return config.includeSitesScope
+    ? [...BASE_GRAPH_SCOPES, 'Sites.Read.All']
+    : [...BASE_GRAPH_SCOPES];
+}
+
+export function getAppRedirectUri(): string {
+  if (typeof window === 'undefined') return 'http://localhost:5173/';
+  return `${window.location.origin}${window.location.pathname.replace(/index\.html$/, '')}`;
+}
+
+export function isMobileOrStandalone(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return isMobileUa || isStandalone;
+}
+
+const SYNC_AFTER_LOGIN_KEY = 'planning_mas_sync_after_login';
+
+export function setSyncAfterLoginFlag(sourceId: string): void {
+  try {
+    sessionStorage.setItem(SYNC_AFTER_LOGIN_KEY, sourceId);
+  } catch {
+    // ignore
+  }
+}
+
+export function consumeSyncAfterLoginFlag(): string | null {
+  try {
+    const val = sessionStorage.getItem(SYNC_AFTER_LOGIN_KEY);
+    if (val) sessionStorage.removeItem(SYNC_AFTER_LOGIN_KEY);
+    return val;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Encode une chaîne en Base64URL sans padding (norme RFC 4648 pour Graph Shares API).
@@ -109,10 +150,10 @@ let cachedConfigKey = '';
 
 async function getMsalInstance(config: AzureAuthConfig): Promise<PublicClientApplication> {
   const clientId = config.clientId.trim();
-  const tenantId = config.tenantId.trim() || 'common';
+  const tenantId = config.tenantId.trim() || 'organizations';
   if (!clientId) {
     throw new Error(
-      'Client ID Microsoft 365 manquant. Renseignez l’ID d’application Entra ID fourni par votre DSI dans les réglages SharePoint, ou utilisez l’import Excel de secours.'
+      'Client ID Microsoft 365 manquant. Renseignez l’ID d’application Entra ID dans les réglages SharePoint, ajoutez une URL directe Power Automate, ou utilisez l’import Excel de secours.'
     );
   }
 
@@ -121,10 +162,7 @@ async function getMsalInstance(config: AzureAuthConfig): Promise<PublicClientApp
     return cachedPca;
   }
 
-  const redirectUri =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname.replace(/index\.html$/, '')}`
-      : 'http://localhost:5173/';
+  const redirectUri = getAppRedirectUri();
   const pca = new PublicClientApplication({
     auth: {
       clientId,
@@ -144,24 +182,88 @@ async function getMsalInstance(config: AzureAuthConfig): Promise<PublicClientApp
   return pca;
 }
 
+function formatMsalError(err: unknown): Error {
+  const message = err instanceof Error ? err.message : String(err);
+  if (message.includes('user_cancelled')) {
+    return new Error('Connexion annulée par l’utilisateur.');
+  }
+  if (message.includes('popup_window_error') || message.includes('empty_window_error')) {
+    return new Error(
+      'La fenêtre de connexion Microsoft a été bloquée par le navigateur. Autorisez les pop-ups ou utilisez la redirection.'
+    );
+  }
+  if (message.includes('AADSTS65001') || message.includes('consent')) {
+    return new Error(
+      'Consentement administrateur DSI requis pour lire SharePoint (Files.Read.All). Utilisez le bouton « Copier la demande DSI ».'
+    );
+  }
+  if (message.includes('AADSTS50011')) {
+    return new Error(
+      `URI de redirection non autorisée dans Entra ID. Ajoutez exactement : ${getAppRedirectUri()}`
+    );
+  }
+  return new Error(`Erreur de connexion Microsoft 365 : ${message}`);
+}
+
+/**
+ * Traite le retour d'une redirection Microsoft 365 (indispensable sur mobile / PWA iPhone & Android).
+ */
+export async function handleMsalRedirect(
+  config: AzureAuthConfig
+): Promise<{ account: AccountInfo; accessToken?: string } | null> {
+  if (!config.clientId.trim()) return null;
+  try {
+    const pca = await getMsalInstance(config);
+    const result = await pca.handleRedirectPromise();
+    if (result?.account) {
+      pca.setActiveAccount(result.account);
+      return { account: result.account, accessToken: result.accessToken || undefined };
+    }
+    const existing = pca.getActiveAccount() ?? pca.getAllAccounts()[0];
+    if (existing) {
+      pca.setActiveAccount(existing);
+    }
+    return null;
+  } catch (err) {
+    throw formatMsalError(err);
+  }
+}
+
 export async function getActiveMsalAccount(config: AzureAuthConfig): Promise<AccountInfo | null> {
   if (!config.clientId.trim()) return null;
   try {
     const pca = await getMsalInstance(config);
     const accounts = pca.getAllAccounts();
-    return accounts[0] ?? null;
+    return pca.getActiveAccount() ?? accounts[0] ?? null;
   } catch {
     return null;
   }
 }
 
-export async function signInMicrosoft365(config: AzureAuthConfig): Promise<{ account: AccountInfo; accessToken: string }> {
+export async function signInMicrosoft365(
+  config: AzureAuthConfig,
+  options?: { syncSourceIdOnReturn?: string }
+): Promise<{ account: AccountInfo; accessToken: string } | 'redirect'> {
   const pca = await getMsalInstance(config);
+  const scopes = getGraphScopes(config);
+  const loginHint = config.loginHint?.trim() || undefined;
+
+  const request = {
+    scopes,
+    loginHint,
+    prompt: 'select_account' as const,
+  };
+
+  if (isMobileOrStandalone()) {
+    if (options?.syncSourceIdOnReturn) {
+      setSyncAfterLoginFlag(options.syncSourceIdOnReturn);
+    }
+    await pca.loginRedirect(request);
+    return 'redirect';
+  }
+
   try {
-    const result: AuthenticationResult = await pca.loginPopup({
-      scopes: GRAPH_SCOPES,
-      prompt: 'select_account',
-    });
+    const result: AuthenticationResult = await pca.loginPopup(request);
     if (!result.account || !result.accessToken) {
       throw new Error('Connexion Microsoft 365 interrompue.');
     }
@@ -169,18 +271,14 @@ export async function signInMicrosoft365(config: AzureAuthConfig): Promise<{ acc
     return { account: result.account, accessToken: result.accessToken };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    if (message.includes('user_cancelled')) {
-      throw new Error('Connexion annulée par l’utilisateur.');
-    }
     if (message.includes('popup_window_error') || message.includes('empty_window_error')) {
-      throw new Error('La fenêtre de connexion Microsoft a été bloquée par le navigateur. Autorisez les pop-ups pour cette app.');
+      if (options?.syncSourceIdOnReturn) {
+        setSyncAfterLoginFlag(options.syncSourceIdOnReturn);
+      }
+      await pca.loginRedirect(request);
+      return 'redirect';
     }
-    if (message.includes('AADSTS65001') || message.includes('consent')) {
-      throw new Error(
-        'Consentement administrateur DSI requis pour lire SharePoint (Files.Read / Sites.Read.All).'
-      );
-    }
-    throw new Error(`Erreur de connexion Microsoft 365 : ${message}`);
+    throw formatMsalError(err);
   }
 }
 
@@ -189,7 +287,10 @@ export async function signOutMicrosoft365(config: AzureAuthConfig): Promise<void
   try {
     const pca = await getMsalInstance(config);
     const account = pca.getActiveAccount() ?? pca.getAllAccounts()[0];
-    if (account) {
+    if (!account) return;
+    if (isMobileOrStandalone()) {
+      await pca.logoutRedirect({ account });
+    } else {
       await pca.logoutPopup({ account });
     }
   } catch {
@@ -197,27 +298,92 @@ export async function signOutMicrosoft365(config: AzureAuthConfig): Promise<void
   }
 }
 
-export async function acquireGraphAccessToken(config: AzureAuthConfig): Promise<string> {
+export async function acquireGraphAccessToken(
+  config: AzureAuthConfig,
+  options?: { syncSourceIdOnReturn?: string }
+): Promise<string | 'redirect'> {
   const pca = await getMsalInstance(config);
+  const scopes = getGraphScopes(config);
+  const loginHint = config.loginHint?.trim() || undefined;
   const account = pca.getActiveAccount() ?? pca.getAllAccounts()[0];
+
   if (!account) {
-    const signedIn = await signInMicrosoft365(config);
-    return signedIn.accessToken;
+    const signedIn = await signInMicrosoft365(config, options);
+    return signedIn === 'redirect' ? 'redirect' : signedIn.accessToken;
   }
 
   try {
     const silent = await pca.acquireTokenSilent({
-      scopes: GRAPH_SCOPES,
+      scopes,
       account,
     });
     return silent.accessToken;
   } catch {
-    const interactive = await pca.acquireTokenPopup({
-      scopes: GRAPH_SCOPES,
-      account,
-    });
-    return interactive.accessToken;
+    if (isMobileOrStandalone()) {
+      if (options?.syncSourceIdOnReturn) {
+        setSyncAfterLoginFlag(options.syncSourceIdOnReturn);
+      }
+      await pca.acquireTokenRedirect({ scopes, account, loginHint });
+      return 'redirect';
+    }
+    try {
+      const interactive = await pca.acquireTokenPopup({ scopes, account, loginHint });
+      return interactive.accessToken;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes('popup_window_error') || message.includes('empty_window_error')) {
+        if (options?.syncSourceIdOnReturn) {
+          setSyncAfterLoginFlag(options.syncSourceIdOnReturn);
+        }
+        await pca.acquireTokenRedirect({ scopes, account, loginHint });
+        return 'redirect';
+      }
+      throw formatMsalError(err);
+    }
   }
+}
+
+/**
+ * Télécharge un fichier .xlsx depuis une URL HTTPS directe (ex: flux HTTP Power Automate)
+ * sans nécessiter de Client ID Azure / Entra ID.
+ */
+export async function fetchDirectWorkbookUrl(rawUrl: string): Promise<{
+  buffer: ArrayBuffer;
+  fileName: string;
+}> {
+  const trimmed = rawUrl.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('URL directe invalide. Saisissez un lien commençant par https://');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Par sécurité, l’URL de synchronisation directe doit utiliser https://');
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('Vous êtes hors ligne. Vérifiez votre connexion réseau ou consultez le dernier planning en cache.');
+  }
+
+  let resp: Response;
+  try {
+    resp = await fetch(trimmed, { method: 'GET' });
+  } catch {
+    throw new Error(
+      'Téléchargement bloqué (réseau ou CORS). Vérifiez que votre flux Power Automate renvoie bien le fichier .xlsx avec les en-têtes CORS autorisés.'
+    );
+  }
+
+  if (!resp.ok) {
+    throw new Error(`L’URL directe a répondu HTTP ${resp.status}. Vérifiez le lien ou l’expiration du flux.`);
+  }
+
+  const disposition = resp.headers.get('content-disposition') || '';
+  const match = disposition.match(/filename\*?=(?:UTF-8'')?["']?([^"';\n]+)/i);
+  const fileName = match ? decodeURIComponent(match[1]) : 'planning-direct.xlsx';
+  const buffer = await resp.arrayBuffer();
+  return { buffer, fileName };
 }
 
 async function downloadGraphContent(
@@ -283,7 +449,10 @@ export async function fetchSharePointWorkbook(rawUrl: string, accessToken: strin
       );
       return { buffer, fileName, strategy: 'shares' };
     } else {
-      strategyAError = `Shares API HTTP ${metaResp.status}`;
+      strategyAError =
+        metaResp.status === 403
+          ? 'Accès refusé (HTTP 403) — activez Sites.Read.All ou vérifiez le consentement admin DSI.'
+          : `Shares API HTTP ${metaResp.status}`;
     }
   } catch (err) {
     strategyAError = err instanceof Error ? err.message : String(err);

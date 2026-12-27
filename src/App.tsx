@@ -33,8 +33,11 @@ import {
 } from './services/storage';
 import {
   acquireGraphAccessToken,
+  consumeSyncAfterLoginFlag,
+  fetchDirectWorkbookUrl,
   fetchSharePointWorkbook,
   getActiveMsalAccount,
+  handleMsalRedirect,
   signInMicrosoft365,
   signOutMicrosoft365,
 } from './services/sharepointClient';
@@ -115,17 +118,128 @@ export function App() {
     }
   }, [dataset, selectedProId, pinnedProId]);
 
-  // Vérifier si un compte Microsoft 365 est déjà en session
-  useEffect(() => {
-    getActiveMsalAccount(azureConfig).then((acc) => {
-      setMsalAccountName(acc?.username ?? acc?.name ?? null);
-    });
-  }, [azureConfig]);
+  const handleSyncSource = useCallback(
+    async (source: SharePointSource) => {
+      // Option directe (Power Automate / URL HTTPS vers le .xlsx) sans Client ID Azure
+      if (source.directSyncUrl?.trim()) {
+        setIsSyncing(true);
+        try {
+          const { buffer, fileName } = await fetchDirectWorkbookUrl(source.directSyncUrl);
+          const parsed = parseWorkbookArrayBuffer(buffer, {
+            sourceId: source.id,
+            title: `${source.label} (${fileName})`,
+            origin: 'sharepoint',
+            year: source.year,
+            rules: shiftRules,
+            mapping: mappingConfig,
+          });
+
+          setDataset(parsed);
+          saveCachedDataset(parsed);
+          const syncedAt = new Date().toISOString();
+          setSources((prev) => {
+            const updated = prev.map((s) => (s.id === source.id ? { ...s, lastSyncedAt: syncedAt } : s));
+            saveSources(updated);
+            return updated;
+          });
+          setActiveSourceId(source.id);
+          saveActiveSourceId(source.id);
+          showToast(`Synchronisé (lien direct) : ${parsed.professionals.length} pros (${parsed.availableMonths.length} mois).`, 'success');
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Erreur lors de la synchronisation directe.', 'error');
+        } finally {
+          setIsSyncing(false);
+        }
+        return;
+      }
+
+      if (!azureConfig.clientId.trim()) {
+        setActiveTab('sharepoint');
+        showToast('Renseignez le Client ID Microsoft 365, une URL directe Power Automate, ou importez le fichier Excel (.xlsx).', 'error');
+        return;
+      }
+
+      setIsSyncing(true);
+      try {
+        const token = await acquireGraphAccessToken(azureConfig, { syncSourceIdOnReturn: source.id });
+        if (token === 'redirect') {
+          showToast('Redirection vers Microsoft 365…', 'info');
+          return;
+        }
+        const { buffer, fileName } = await fetchSharePointWorkbook(source.url, token);
+        const parsed = parseWorkbookArrayBuffer(buffer, {
+          sourceId: source.id,
+          title: `${source.label} (${fileName})`,
+          origin: 'sharepoint',
+          year: source.year,
+          rules: shiftRules,
+          mapping: mappingConfig,
+        });
+
+        setDataset(parsed);
+        saveCachedDataset(parsed);
+        const syncedAt = new Date().toISOString();
+        setSources((prev) => {
+          const updated = prev.map((s) => (s.id === source.id ? { ...s, lastSyncedAt: syncedAt } : s));
+          saveSources(updated);
+          return updated;
+        });
+        setActiveSourceId(source.id);
+        saveActiveSourceId(source.id);
+        showToast(`Synchronisé : ${parsed.professionals.length} pros (${parsed.availableMonths.length} mois).`, 'success');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Erreur lors de la synchronisation.', 'error');
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [azureConfig, shiftRules, mappingConfig, showToast]
+  );
 
   const activeSource = useMemo(
     () => sources.find((s) => s.id === activeSourceId) ?? sources[0],
     [sources, activeSourceId]
   );
+
+  // Traiter le retour de redirection Microsoft 365 (mobile / PWA) et vérifier la session existante
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!azureConfig.clientId.trim()) {
+        setMsalAccountName(null);
+        return;
+      }
+      try {
+        const redirectRes = await handleMsalRedirect(azureConfig);
+        if (cancelled) return;
+        if (redirectRes?.account) {
+          const label = redirectRes.account.username || redirectRes.account.name || 'Connecté';
+          setMsalAccountName(label);
+          showToast(`Connecté à Microsoft 365 (${label}).`, 'success');
+          const pendingSourceId = consumeSyncAfterLoginFlag();
+          if (pendingSourceId) {
+            const target = sources.find((s) => s.id === pendingSourceId) ?? activeSource;
+            if (target) {
+              await handleSyncSource(target);
+            }
+          }
+          return;
+        }
+        const acc = await getActiveMsalAccount(azureConfig);
+        if (!cancelled) {
+          setMsalAccountName(acc?.username ?? acc?.name ?? null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          showToast(err instanceof Error ? err.message : 'Erreur au retour de connexion Microsoft.', 'error');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [azureConfig.clientId, azureConfig.tenantId]);
 
   const selectedPro = useMemo(
     () => dataset.professionals.find((p) => p.id === selectedProId) ?? null,
@@ -178,15 +292,32 @@ export function App() {
     showToast('Source supprimée.', 'info');
   };
 
+  const handleUpdateSourceDirectUrl = (sourceId: string, directSyncUrl: string) => {
+    const next = sources.map((s) =>
+      s.id === sourceId ? { ...s, directSyncUrl: directSyncUrl.trim() || undefined } : s
+    );
+    setSources(next);
+    saveSources(next);
+    showToast(
+      directSyncUrl.trim() ? 'URL de synchro directe enregistrée.' : 'URL de synchro directe retirée.',
+      'success'
+    );
+  };
+
   const handleSaveAzureConfig = (cfg: AzureAuthConfig) => {
     setAzureConfig(cfg);
     saveAzureConfig(cfg);
-    showToast('Identifiants Microsoft 365 enregistrés.', 'success');
+    showToast('Réglages Microsoft 365 enregistrés sur cet appareil.', 'success');
   };
 
-  const handleSignIn = async () => {
+  const handleSignIn = async (configOverride?: AzureAuthConfig) => {
+    const effective = configOverride ?? azureConfig;
     try {
-      const res = await signInMicrosoft365(azureConfig);
+      const res = await signInMicrosoft365(effective);
+      if (res === 'redirect') {
+        showToast('Redirection vers la page officielle Microsoft 365…', 'info');
+        return;
+      }
       setMsalAccountName(res.account.username || res.account.name || 'Connecté');
       showToast('Connecté à Microsoft 365.', 'success');
     } catch (err) {
@@ -198,42 +329,6 @@ export function App() {
     await signOutMicrosoft365(azureConfig);
     setMsalAccountName(null);
     showToast('Déconnecté de Microsoft 365.', 'info');
-  };
-
-  const handleSyncSource = async (source: SharePointSource) => {
-    if (!azureConfig.clientId.trim()) {
-      setActiveTab('sharepoint');
-      showToast('Renseignez le Client ID Microsoft 365 ou importez le fichier Excel (.xlsx).', 'error');
-      return;
-    }
-
-    setIsSyncing(true);
-    try {
-      const token = await acquireGraphAccessToken(azureConfig);
-      const { buffer, fileName } = await fetchSharePointWorkbook(source.url, token);
-      const parsed = parseWorkbookArrayBuffer(buffer, {
-        sourceId: source.id,
-        title: `${source.label} (${fileName})`,
-        origin: 'sharepoint',
-        year: source.year,
-        rules: shiftRules,
-        mapping: mappingConfig,
-      });
-
-      setDataset(parsed);
-      saveCachedDataset(parsed);
-      const syncedAt = new Date().toISOString();
-      const updatedSources = sources.map((s) => (s.id === source.id ? { ...s, lastSyncedAt: syncedAt } : s));
-      setSources(updatedSources);
-      saveSources(updatedSources);
-      setActiveSourceId(source.id);
-      saveActiveSourceId(source.id);
-      showToast(`Synchronisé : ${parsed.professionals.length} pros (${parsed.availableMonths.length} mois).`, 'success');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Erreur lors de la synchronisation.', 'error');
-    } finally {
-      setIsSyncing(false);
-    }
   };
 
   const handleImportExcelFile = async (file: File) => {
@@ -409,6 +504,7 @@ export function App() {
             onAddSource={handleAddSource}
             onSelectSource={handleSelectSource}
             onDeleteSource={handleDeleteSource}
+            onUpdateSourceDirectUrl={handleUpdateSourceDirectUrl}
             onSaveAzureConfig={handleSaveAzureConfig}
             onSignIn={handleSignIn}
             onSignOut={handleSignOut}
