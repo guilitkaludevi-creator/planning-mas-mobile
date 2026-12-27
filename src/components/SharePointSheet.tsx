@@ -1,0 +1,551 @@
+import { useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Cloud,
+  Copy,
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
+  KeyRound,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import type {
+  AzureAuthConfig,
+  ParserMappingConfig,
+  PlanningDataset,
+  SharePointSource,
+  ShiftRule,
+} from '../types/planning';
+import { parseSharePointUrl } from '../services/sharepointClient';
+
+interface SharePointSheetProps {
+  sources: SharePointSource[];
+  activeSourceId: string;
+  dataset: PlanningDataset;
+  azureConfig: AzureAuthConfig;
+  msalAccountName: string | null;
+  shiftRules: ShiftRule[];
+  mappingConfig: ParserMappingConfig;
+  isSyncing: boolean;
+  onAddSource: (source: Omit<SharePointSource, 'id'>) => void;
+  onSelectSource: (sourceId: string) => void;
+  onDeleteSource: (sourceId: string) => void;
+  onSaveAzureConfig: (config: AzureAuthConfig) => void;
+  onSignIn: () => Promise<void>;
+  onSignOut: () => Promise<void>;
+  onSyncSource: (source: SharePointSource) => Promise<void>;
+  onImportExcelFile: (file: File) => Promise<void>;
+  onDownloadSampleExcel: () => void;
+  onResetDemo: () => void;
+  onUpdateShiftRules: (rules: ShiftRule[]) => void;
+  onResetShiftRules: () => void;
+  onUpdateMapping: (config: ParserMappingConfig) => void;
+}
+
+export function SharePointSheet({
+  sources,
+  activeSourceId,
+  dataset,
+  azureConfig,
+  msalAccountName,
+  shiftRules,
+  mappingConfig,
+  isSyncing,
+  onAddSource,
+  onSelectSource,
+  onDeleteSource,
+  onSaveAzureConfig,
+  onSignIn,
+  onSignOut,
+  onSyncSource,
+  onImportExcelFile,
+  onDownloadSampleExcel,
+  onResetDemo,
+  onUpdateShiftRules,
+  onResetShiftRules,
+  onUpdateMapping,
+}: SharePointSheetProps) {
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newLabel, setNewLabel] = useState('');
+  const [newYear, setNewYear] = useState(String(new Date().getFullYear() + 1));
+  const [newUrl, setNewUrl] = useState('');
+  const [urlError, setUrlError] = useState('');
+
+  const [clientIdDraft, setClientIdDraft] = useState(azureConfig.clientId);
+  const [tenantIdDraft, setTenantIdDraft] = useState(azureConfig.tenantId);
+  const [showDsiGuide, setShowDsiGuide] = useState(false);
+  const [showRules, setShowRules] = useState(false);
+  const [copiedRedirect, setCopiedRedirect] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const redirectUri = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
+
+  const handleAddSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseSharePointUrl(newUrl);
+    if (!parsed.isValid) {
+      setUrlError(parsed.error || 'URL SharePoint invalide.');
+      return;
+    }
+    const yearNum = Number(newYear);
+    if (!Number.isInteger(yearNum) || yearNum < 2020 || yearNum > 2050) {
+      setUrlError('Année invalide (ex: 2027).');
+      return;
+    }
+    setUrlError('');
+    onAddSource({
+      label: newLabel.trim() || `Planning MAS ${yearNum}`,
+      year: yearNum,
+      url: newUrl.trim(),
+      sourceType: 'sharepoint',
+    });
+    setNewLabel('');
+    setNewUrl('');
+    setNewYear(String(yearNum + 1));
+    setShowAddForm(false);
+  };
+
+  const handleCopyRedirect = () => {
+    navigator.clipboard?.writeText(redirectUri).then(() => {
+      setCopiedRedirect(true);
+      setTimeout(() => setCopiedRedirect(false), 1800);
+    });
+  };
+
+  const workRules = shiftRules.filter((r) => r.category === 'work');
+
+  const handleRuleFieldChange = (code: string, field: 'pauseStart' | 'pauseEnd' | 'netHours', val: string) => {
+    const updated = shiftRules.map((r) => {
+      if (r.code !== code) return r;
+      if (field === 'netHours') {
+        const n = Number(val.replace(',', '.'));
+        return Number.isFinite(n) && n >= 0 ? { ...r, netHours: n } : r;
+      }
+      return { ...r, [field]: val };
+    });
+    onUpdateShiftRules(updated);
+  };
+
+  return (
+    <div className="view-stack">
+      {/* 1. Sources SharePoint multi-années */}
+      <section className="glass-card section-card">
+        <div className="section-header">
+          <h2 className="section-title">
+            <Cloud size={17} />
+            Plannings SharePoint par année
+          </h2>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary pressable"
+            onClick={() => setShowAddForm((v) => !v)}
+          >
+            <Plus size={14} />
+            Nouvelle année
+          </button>
+        </div>
+
+        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+          Ajoutez un nouveau lien SharePoint dès qu’une nouvelle année commence et basculez entre vos plannings en un tap.
+        </p>
+
+        {showAddForm && (
+          <form onSubmit={handleAddSubmit} className="sp-source-card form-grid" style={{ borderColor: 'var(--accent)' }}>
+            <div className="form-row-2">
+              <label className="field-label">
+                Libellé
+                <input
+                  type="text"
+                  className="glass-input field-input"
+                  placeholder="Ex: Planning MAS 2027"
+                  value={newLabel}
+                  onChange={(e) => setNewLabel(e.target.value)}
+                />
+              </label>
+              <label className="field-label">
+                Année
+                <input
+                  type="number"
+                  min={2020}
+                  max={2050}
+                  className="glass-input field-input tabular-nums"
+                  value={newYear}
+                  onChange={(e) => setNewYear(e.target.value)}
+                  required
+                />
+              </label>
+            </div>
+            <label className="field-label">
+              Lien SharePoint Excel (.xlsx / doc2.aspx)
+              <input
+                type="url"
+                className="glass-input field-input"
+                placeholder="https://fsjdparis.sharepoint.com/:x:/r/sites/..."
+                value={newUrl}
+                onChange={(e) => {
+                  setNewUrl(e.target.value);
+                  if (urlError) setUrlError('');
+                }}
+                required
+              />
+            </label>
+            {urlError && (
+              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--status-absence)' }}>{urlError}</div>
+            )}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="submit" className="btn btn-sm btn-primary pressable">
+                Enregistrer & activer
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-glass pressable"
+                onClick={() => setShowAddForm(false)}
+              >
+                Annuler
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {sources.map((src) => {
+            const isActive = src.id === activeSourceId;
+            return (
+              <div key={src.id} className={`sp-source-card ${isActive ? 'active' : ''}`}>
+                <div className="sp-source-top">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="sp-source-title">
+                      {src.label} <span className="tabular-nums" style={{ opacity: 0.75 }}>({src.year})</span>
+                    </div>
+                    <div className="sp-source-url">{src.url}</div>
+                  </div>
+                  {isActive && (
+                    <span className="status-badge ok" style={{ flexShrink: 0 }}>
+                      <CheckCircle2 size={12} />
+                      Actif
+                    </span>
+                  )}
+                </div>
+
+                {src.lastSyncedAt && (
+                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    Dernière synchro : {new Date(src.lastSyncedAt).toLocaleString('fr-FR')}
+                  </div>
+                )}
+
+                <div className="sp-source-actions">
+                  {!isActive && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-glass pressable"
+                      onClick={() => onSelectSource(src.id)}
+                    >
+                      Activer
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary pressable"
+                    onClick={() => onSyncSource(src)}
+                    disabled={isSyncing}
+                  >
+                    <RefreshCw size={13} className={isSyncing ? 'spinning' : ''} />
+                    Synchroniser
+                  </button>
+                  <a
+                    href={src.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-sm btn-glass pressable"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <ExternalLink size={13} />
+                    Ouvrir
+                  </a>
+                  {!src.isDefault && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger pressable"
+                      onClick={() => onDeleteSource(src.id)}
+                      aria-label={`Supprimer ${src.label}`}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 2. Connexion Microsoft 365 (Graph API) */}
+      <section className="glass-card section-card">
+        <div className="section-header">
+          <h2 className="section-title">
+            <KeyRound size={16} />
+            Connexion Microsoft 365 (Directe)
+          </h2>
+          <span className={`status-badge ${msalAccountName ? 'ok' : 'warn'}`}>
+            {msalAccountName ? 'Connecté' : 'Non connecté'}
+          </span>
+        </div>
+
+        {msalAccountName && (
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-secondary)' }}>
+            Compte : {msalAccountName}
+          </div>
+        )}
+
+        <div className="form-grid">
+          <label className="field-label">
+            Client ID (Application Entra ID / Azure AD)
+            <input
+              type="text"
+              className="glass-input field-input"
+              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+              value={clientIdDraft}
+              onChange={(e) => setClientIdDraft(e.target.value)}
+            />
+          </label>
+          <label className="field-label">
+            Tenant ID (ou « common »)
+            <input
+              type="text"
+              className="glass-input field-input"
+              placeholder="common"
+              value={tenantIdDraft}
+              onChange={(e) => setTenantIdDraft(e.target.value)}
+            />
+          </label>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-glass pressable"
+              onClick={() => onSaveAzureConfig({ clientId: clientIdDraft.trim(), tenantId: tenantIdDraft.trim() || 'common' })}
+            >
+              Enregistrer les IDs
+            </button>
+            {!msalAccountName ? (
+              <button type="button" className="btn btn-sm btn-primary pressable" onClick={onSignIn}>
+                Se connecter Microsoft 365
+              </button>
+            ) : (
+              <button type="button" className="btn btn-sm btn-danger pressable" onClick={onSignOut}>
+                Se déconnecter
+              </button>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="pressable"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontSize: 12.5,
+            fontWeight: 700,
+            color: 'var(--accent-strong)',
+            paddingTop: 4,
+          }}
+          onClick={() => setShowDsiGuide((v) => !v)}
+        >
+          <span>Guide DSI pour activer la lecture directe SharePoint</span>
+          {showDsiGuide ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+        </button>
+
+        {showDsiGuide && (
+          <div className="disclosure-body">
+            <div>
+              <strong>1.</strong> Dans Entra ID (portal.azure.com), créer une inscription d’application de type{' '}
+              <em>Single-page application (SPA)</em>.
+            </div>
+            <div>
+              <strong>2.</strong> Ajouter l’URI de redirection :
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                <span className="code-chip">{redirectUri}</span>
+                <button type="button" className="btn btn-sm btn-glass pressable" onClick={handleCopyRedirect}>
+                  <Copy size={12} />
+                  {copiedRedirect ? 'Copié' : 'Copier'}
+                </button>
+              </div>
+            </div>
+            <div>
+              <strong>3.</strong> Autorisations API Microsoft Graph (déléguées) :{' '}
+              <span className="code-chip">User.Read</span> <span className="code-chip">Files.Read</span>{' '}
+              <span className="code-chip">Sites.Read.All</span>.
+            </div>
+            <div>
+              <strong>4.</strong> Copier l’ID d’application (client) ci-dessus et cliquer sur « Se connecter Microsoft 365 ».
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 3. Import Excel de secours & Données */}
+      <section className="glass-card section-card">
+        <div className="section-header">
+          <h2 className="section-title">
+            <FileSpreadsheet size={16} />
+            Import Excel de secours & Modèle
+          </h2>
+          <span className="section-count">{dataset.professionals.length} pros chargés</span>
+        </div>
+        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+          Vous pouvez aussi exporter le fichier Excel depuis SharePoint et l’importer ici (fonctionne hors connexion après import).
+        </p>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          style={{ display: 'none' }}
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              await onImportExcelFile(file);
+            }
+            e.target.value = '';
+          }}
+        />
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-primary pressable"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Upload size={16} />
+            Importer un Excel (.xlsx)
+          </button>
+          <button type="button" className="btn btn-glass pressable" onClick={onDownloadSampleExcel}>
+            <Download size={16} />
+            Modèle (.xlsx)
+          </button>
+          <button type="button" className="btn btn-glass pressable" onClick={onResetDemo}>
+            <RotateCcw size={15} />
+            Mode Démo
+          </button>
+        </div>
+      </section>
+
+      {/* 4. Règles horaires, pauses & Mapping */}
+      <section className="glass-card section-card">
+        <button
+          type="button"
+          className="section-header pressable"
+          style={{ width: '100%' }}
+          onClick={() => setShowRules((v) => !v)}
+        >
+          <h2 className="section-title">Horaires, pauses & mapping Excel</h2>
+          {showRules ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+        </button>
+
+        {showRules && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+              Ajustez les pauses par défaut associées à chaque amplitude horaire :
+            </div>
+            <div className="rules-table">
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 78px 78px 58px',
+                  gap: 6,
+                  padding: '0 10px',
+                  fontSize: 10.5,
+                  fontWeight: 800,
+                  color: 'var(--ink-muted)',
+                }}
+              >
+                <span>Amplitude</span>
+                <span style={{ textAlign: 'center' }}>Pause déb.</span>
+                <span style={{ textAlign: 'center' }}>Pause fin</span>
+                <span style={{ textAlign: 'center' }}>Net (h)</span>
+              </div>
+              {workRules.map((rule) => (
+                <div key={rule.code} className="rule-row">
+                  <div>
+                    <div style={{ fontWeight: 800 }}>{rule.code}</div>
+                    <div style={{ fontSize: 10.5, color: 'var(--ink-muted)' }}>{rule.label}</div>
+                  </div>
+                  <input
+                    type="text"
+                    className="glass-input rule-input tabular-nums"
+                    value={rule.pauseStart}
+                    onChange={(e) => handleRuleFieldChange(rule.code, 'pauseStart', e.target.value)}
+                    aria-label={`Début de pause ${rule.code}`}
+                  />
+                  <input
+                    type="text"
+                    className="glass-input rule-input tabular-nums"
+                    value={rule.pauseEnd}
+                    onChange={(e) => handleRuleFieldChange(rule.code, 'pauseEnd', e.target.value)}
+                    aria-label={`Fin de pause ${rule.code}`}
+                  />
+                  <input
+                    type="text"
+                    className="glass-input rule-input tabular-nums"
+                    value={String(rule.netHours)}
+                    onChange={(e) => handleRuleFieldChange(rule.code, 'netHours', e.target.value)}
+                    aria-label={`Heures nettes ${rule.code}`}
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="form-row-2" style={{ gridTemplateColumns: '1fr 1fr' }}>
+              <label className="field-label">
+                Ligne en-tête jours (auto si vide)
+                <input
+                  type="number"
+                  min={1}
+                  className="glass-input field-input tabular-nums"
+                  placeholder="Auto"
+                  value={mappingConfig.headerRowOverride ?? ''}
+                  onChange={(e) =>
+                    onUpdateMapping({
+                      ...mappingConfig,
+                      headerRowOverride: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
+                />
+              </label>
+              <label className="field-label">
+                Colonne Nom (auto si vide)
+                <input
+                  type="number"
+                  min={1}
+                  className="glass-input field-input tabular-nums"
+                  placeholder="Auto"
+                  value={mappingConfig.nameColOverride ?? ''}
+                  onChange={(e) =>
+                    onUpdateMapping({
+                      ...mappingConfig,
+                      nameColOverride: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
+                />
+              </label>
+            </div>
+
+            <div>
+              <button type="button" className="btn btn-sm btn-glass pressable" onClick={onResetShiftRules}>
+                <RotateCcw size={13} />
+                Rétablir les règles MAS par défaut
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

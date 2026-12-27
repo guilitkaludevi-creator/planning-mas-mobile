@@ -1,0 +1,27 @@
+{
+  "name": "Planning MAS — Équipe Encadrement",
+  "short_name": "Planning MAS",
+  "description": "Vue mobile fluide du planning MAS connecté à SharePoint : horaires, groupe NetVie A/B (M1/M2/M3) et pauses.",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#E6F0FA",
+  "theme_color": "#0A84FF",
+  "categories": ["productivity", "medical", "utilities"],
+  "icons": [
+    {
+      "src": "/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

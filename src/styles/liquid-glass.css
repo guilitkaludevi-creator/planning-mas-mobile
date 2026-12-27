@@ -1,0 +1,279 @@
+/* ==========================================================================
+   Liquid Glass Design Tokens & Translucent Surfaces
+   ========================================================================== */
+
+:root {
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+
+  /* Courbes de mouvement (Emil Kowalski) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Palette claire — Glacier nacré */
+  --bg-base: #e7f0fa;
+  --bg-grad-a: rgba(56, 189, 248, 0.34);
+  --bg-grad-b: rgba(129, 140, 248, 0.28);
+  --bg-grad-c: rgba(192, 132, 252, 0.20);
+  --bg-grad-d: rgba(255, 255, 255, 0.75);
+
+  --ink-primary: #0f172a;
+  --ink-secondary: #334155;
+  --ink-muted: #52627a;
+  --ink-inverse: #ffffff;
+
+  /* Verre translucide multicouche */
+  --glass-bg: rgba(255, 255, 255, 0.60);
+  --glass-bg-strong: rgba(255, 255, 255, 0.78);
+  --glass-bg-subtle: rgba(255, 255, 255, 0.40);
+  --glass-border: rgba(255, 255, 255, 0.76);
+  --glass-border-subtle: rgba(15, 23, 42, 0.08);
+  --glass-specular: rgba(255, 255, 255, 0.94);
+  --glass-shadow:
+    0 12px 32px -12px rgba(15, 23, 42, 0.14),
+    0 2px 6px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.35);
+  --glass-shadow-sm:
+    0 6px 18px -8px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  --glass-shadow-dock:
+    0 18px 40px -10px rgba(15, 23, 42, 0.20),
+    0 4px 12px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+
+  /* Accents métier */
+  --accent: #0284c7;
+  --accent-strong: #0369a1;
+  --accent-soft: rgba(2, 132, 199, 0.14);
+
+  /* Mentions NetVie A / B (haute lisibilité) */
+  --group-a-bg: rgba(2, 132, 199, 0.16);
+  --group-a-border: rgba(2, 132, 199, 0.42);
+  --group-a-ink: #075985;
+  --group-a-solid: #0284c7;
+
+  --group-b-bg: rgba(147, 51, 234, 0.15);
+  --group-b-border: rgba(147, 51, 234, 0.40);
+  --group-b-ink: #6b21a8;
+  --group-b-solid: #9333ea;
+
+  /* Unités */
+  --unit-m1-bg: rgba(14, 165, 233, 0.14);
+  --unit-m1-ink: #0369a1;
+  --unit-m2-bg: rgba(16, 185, 129, 0.14);
+  --unit-m2-ink: #047857;
+  --unit-m3-bg: rgba(245, 158, 11, 0.16);
+  --unit-m3-ink: #b45309;
+  --unit-nuit-bg: rgba(79, 70, 229, 0.16);
+  --unit-nuit-ink: #4338ca;
+
+  /* États planning */
+  --status-work: #0284c7;
+  --status-rest: #059669;
+  --status-rest-bg: rgba(16, 185, 129, 0.13);
+  --status-leave: #d97706;
+  --status-leave-bg: rgba(245, 158, 11, 0.14);
+  --status-training: #4f46e5;
+  --status-training-bg: rgba(99, 102, 241, 0.14);
+  --status-absence: #dc2626;
+  --status-absence-bg: rgba(239, 68, 68, 0.13);
+  --pause-bg: rgba(14, 165, 233, 0.11);
+  --pause-border: rgba(14, 165, 233, 0.28);
+  --pause-ink: #0c4a6e;
+}
+
+[data-theme='dark'] {
+  --bg-base: #070f1e;
+  --bg-grad-a: rgba(14, 165, 233, 0.28);
+  --bg-grad-b: rgba(99, 102, 241, 0.26);
+  --bg-grad-c: rgba(168, 85, 247, 0.22);
+  --bg-grad-d: rgba(15, 23, 42, 0.85);
+
+  --ink-primary: #f8fafc;
+  --ink-secondary: #cbd5e1;
+  --ink-muted: #94a3b8;
+  --ink-inverse: #0f172a;
+
+  --glass-bg: rgba(18, 30, 52, 0.56);
+  --glass-bg-strong: rgba(20, 34, 60, 0.78);
+  --glass-bg-subtle: rgba(18, 30, 52, 0.36);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --glass-border-subtle: rgba(255, 255, 255, 0.09);
+  --glass-specular: rgba(255, 255, 255, 0.24);
+  --glass-shadow:
+    0 14px 36px -12px rgba(0, 0, 0, 0.55),
+    0 2px 6px rgba(0, 0, 0, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  --glass-shadow-sm:
+    0 8px 20px -8px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --glass-shadow-dock:
+    0 20px 44px -10px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+
+  --accent: #38bdf8;
+  --accent-strong: #7dd3fc;
+  --accent-soft: rgba(56, 189, 248, 0.18);
+
+  --group-a-bg: rgba(56, 189, 248, 0.22);
+  --group-a-border: rgba(56, 189, 248, 0.55);
+  --group-a-ink: #e0f2fe;
+  --group-a-solid: #0ea5e9;
+
+  --group-b-bg: rgba(192, 132, 252, 0.22);
+  --group-b-border: rgba(192, 132, 252, 0.55);
+  --group-b-ink: #f3e8ff;
+  --group-b-solid: #a855f7;
+
+  --unit-m1-bg: rgba(56, 189, 248, 0.20);
+  --unit-m1-ink: #bae6fd;
+  --unit-m2-bg: rgba(52, 211, 153, 0.20);
+  --unit-m2-ink: #a7f3d0;
+  --unit-m3-bg: rgba(251, 191, 36, 0.20);
+  --unit-m3-ink: #fde68a;
+  --unit-nuit-bg: rgba(129, 140, 248, 0.22);
+  --unit-nuit-ink: #c7d2fe;
+
+  --status-work: #38bdf8;
+  --status-rest: #34d399;
+  --status-rest-bg: rgba(52, 211, 153, 0.18);
+  --status-leave: #fbbf24;
+  --status-leave-bg: rgba(251, 191, 36, 0.18);
+  --status-training: #a5b4fc;
+  --status-training-bg: rgba(129, 140, 248, 0.20);
+  --status-absence: #f87171;
+  --status-absence-bg: rgba(248, 113, 113, 0.18);
+  --pause-bg: rgba(56, 189, 248, 0.14);
+  --pause-border: rgba(56, 189, 248, 0.34);
+  --pause-ink: #e0f2fe;
+}
+
+/* Fond ambiant fluide organique */
+.liquid-ambient {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: var(--bg-base);
+  background-image:
+    radial-gradient(65vmax 55vmax at 12% 8%, var(--bg-grad-a) 0%, transparent 62%),
+    radial-gradient(60vmax 50vmax at 90% 18%, var(--bg-grad-b) 0%, transparent 60%),
+    radial-gradient(55vmax 55vmax at 78% 92%, var(--bg-grad-c) 0%, transparent 62%),
+    radial-gradient(45vmax 40vmax at 18% 82%, var(--bg-grad-d) 0%, transparent 70%);
+  transition: background-color 280ms var(--ease-out);
+}
+
+/* Surfaces de verre liquide */
+.glass-panel {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+}
+
+.glass-card {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 24px;
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  position: relative;
+  overflow: hidden;
+}
+
+.glass-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--glass-specular) 22%, var(--glass-specular) 78%, transparent);
+  pointer-events: none;
+}
+
+.glass-card-strong {
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  border-radius: 28px;
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(30px) saturate(195%);
+  -webkit-backdrop-filter: blur(30px) saturate(195%);
+  position: relative;
+  overflow: hidden;
+}
+
+.glass-card-strong::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, var(--glass-specular) 18%, var(--glass-specular) 82%, transparent);
+  pointer-events: none;
+}
+
+.glass-pill {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  box-shadow: var(--glass-shadow-sm);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+
+.glass-input {
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 12px -8px rgba(15, 23, 42, 0.12);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  transition: border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+}
+
+.glass-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.glass-dock {
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  box-shadow: var(--glass-shadow-dock);
+  backdrop-filter: blur(32px) saturate(210%);
+  -webkit-backdrop-filter: blur(32px) saturate(210%);
+}
+
+/* Tactile press */
+.pressable {
+  transition: transform 150ms var(--ease-out), background-color 180ms var(--ease-out), border-color 180ms var(--ease-out), opacity 150ms var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pressable:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pressable-hover:hover {
+    background: var(--glass-bg-strong);
+    border-color: var(--glass-specular);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.08ms !important;
+  }
+}
