@@ -35,7 +35,20 @@ const MONTH_NAME_MAP: Array<{ tokens: string[]; month: number }> = [
   { tokens: ['decembre', 'dec'], month: 12 },
 ];
 
-const NON_MONTH_SHEET_NAMES = ['tab', 'legende', 'legend', 'parametres', 'params', 'config', 'stats', 'recap', 'infos'];
+const NON_MONTH_SHEET_NAMES = [
+  'tab',
+  'legende',
+  'legend',
+  'notice',
+  'presence',
+  'presence mensuel',
+  'parametres',
+  'params',
+  'config',
+  'stats',
+  'recap',
+  'infos',
+];
 
 export function detectMonthFromSheetName(sheetName: string): { month: number | null; year: number | null } {
   const norm = normalizeText(sheetName);
@@ -598,6 +611,10 @@ function isPlaceholderName(normName: string): boolean {
     normName === 'poste vacant' ||
     normName === 'nom' ||
     normName === 'prenom' ||
+    normName === 'as/aes jour' ||
+    normName === 'fonct' ||
+    normName === 'distrib medocs' ||
+    /^(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)$/.test(normName) ||
     normName.startsWith('total') ||
     normName.startsWith('effectif') ||
     normName.startsWith('legende') ||
@@ -723,8 +740,13 @@ export function parseWorkbookArrayBuffer(
       if (isPlaceholderName(normName) && nonEmptyDayCells === 0) {
         continue;
       }
-      // Ignorer une ligne de total / légende
+      // Ignorer une ligne d'en-tête / total / légende
+      const rawRoleCheck = cols.roleCol !== null ? normalizeText(String(row[cols.roleCol] ?? '')) : '';
       if (
+        rawRoleCheck === 'fonct' ||
+        rawRoleCheck === 'fonction' ||
+        normName === 'as/aes jour' ||
+        /^(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)$/.test(normName) ||
         normName.startsWith('total') ||
         normName.startsWith('effectif') ||
         normName.startsWith('legende') ||
