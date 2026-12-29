@@ -122,7 +122,7 @@ function updateCachedIndex(key: string, remove = false): void {
   if (!remove) {
     filtered.unshift({ key, updatedAt: new Date().toISOString() });
   }
-  safeSet(KEYS.datasetIndex, filtered.slice(0, 16));
+  safeSet(KEYS.datasetIndex, filtered.slice(0, 6));
 }
 
 export function loadCachedDatasetForKey(key: string): PlanningDataset | null {
@@ -154,7 +154,16 @@ export function saveCachedDatasetForKey(key: string, dataset: PlanningDataset): 
     updateCachedIndex(key);
     return true;
   }
-  // En cas de QuotaExceededError, purger les caches les plus anciens puis réessayer
+  // En cas de QuotaExceededError, supprimer l'ancien cache legacy v2 (~8 Mo) puis les caches les plus anciens
+  try {
+    localStorage.removeItem(KEYS.dataset);
+  } catch {
+    // ignore
+  }
+  if (safeSet(storageKey, payload)) {
+    updateCachedIndex(key);
+    return true;
+  }
   const idx = safeGet<Array<{ key: string; updatedAt: string }>>(KEYS.datasetIndex, []);
   const candidates = (Array.isArray(idx) ? idx : []).filter((i) => i.key !== key).reverse();
   for (const old of candidates) {
@@ -192,8 +201,12 @@ export function loadCachedDataset(): PlanningDataset | null {
 export function saveCachedDataset(dataset: PlanningDataset): boolean {
   const disp = dataset.dispositif || 'AS_JOUR';
   const key = dataset.planningKey || buildPlanningKey(disp, dataset.year);
-  saveCachedDatasetForKey(key, dataset);
-  return safeSet(KEYS.dataset, dataset);
+  try {
+    localStorage.removeItem(KEYS.dataset);
+  } catch {
+    // ignore
+  }
+  return saveCachedDatasetForKey(key, dataset);
 }
 
 export function clearCachedDataset(): void {

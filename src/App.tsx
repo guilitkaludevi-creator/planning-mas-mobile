@@ -19,6 +19,7 @@ import {
   buildPlanningKey,
   getCurrentYearPair,
   getDispositifOption,
+  getEffectiveShiftRulesForPlanning,
   inferDispositifFromText,
 } from './data/defaultConfig';
 import { generateDemoPlanning } from './data/demoPlanning';
@@ -339,7 +340,12 @@ export function App() {
           dispositif: selectedDispositif,
           planningKey: slotKey,
         };
-        const withEquity = applySixWeekEquity(normalized, shiftRules, equityEnabled);
+        const effectiveRules = getEffectiveShiftRulesForPlanning(
+          shiftRules,
+          selectedDispositif,
+          selectedYear
+        );
+        const withEquity = applySixWeekEquity(normalized, effectiveRules, equityEnabled);
         setDataset(withEquity);
         saveCachedDatasetForKey(slotKey, withEquity);
         setCachedKeys(listCachedPlanningKeys());
@@ -865,7 +871,12 @@ export function App() {
   const handleToggleEquity = (enabled: boolean) => {
     setEquityEnabled(enabled);
     saveEquityEnabled(enabled);
-    setDataset((prev) => applySixWeekEquity(prev, shiftRules, enabled));
+    const effectiveRules = getEffectiveShiftRulesForPlanning(
+      shiftRules,
+      selectedDispositif,
+      selectedYear
+    );
+    setDataset((prev) => applySixWeekEquity(prev, effectiveRules, enabled));
     showToast(
       enabled ? 'Équité A/B sur 6 semaines activée.' : 'Équité automatique désactivée.',
       'info'

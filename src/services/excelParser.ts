@@ -1204,7 +1204,26 @@ export function parseWorkbookArrayBuffer(
         .map((v) => String(v ?? '').trim())
         .join(' ');
       const normJoined = normalizeText(rowJoined);
-      const nonEmptyDayCells = dayColumns.filter((dc) => String(row[dc.colIdx] ?? '').trim() !== '').length;
+      const dayVals = dayColumns
+        .map((dc) => String(row[dc.colIdx] ?? '').replace(/[\r\n]+/g, ' ').trim())
+        .filter((v) => v !== '');
+      const nonEmptyDayCells = dayVals.length;
+
+      // Ignorer les lignes d'en-tête répétées dans les jours : jours de la semaine (Lu/Ma/Me...), numéros (1..31), ou lettres de cycle (A..F)
+      if (nonEmptyDayCells >= 10) {
+        const weekdayHits = dayVals.filter((v) =>
+          /^(lu|ma|me|je|ve|sa|di|lun|mar|mer|jeu|ven|sam|dim)\.?$/i.test(v)
+        ).length;
+        const dayNumHits = dayVals.filter((v) => /^\d{1,2}(?:er)?$/i.test(v)).length;
+        const cycleHits = dayVals.filter((v) => /^[A-E]$/i.test(v)).length;
+        if (
+          weekdayHits >= Math.max(8, nonEmptyDayCells * 0.6) ||
+          dayNumHits >= Math.max(10, nonEmptyDayCells * 0.6) ||
+          cycleHits >= Math.max(10, nonEmptyDayCells * 0.7)
+        ) {
+          continue;
+        }
+      }
 
       // Bannière "Remplacements" / "Vacataires"
       if (nonEmptyDayCells <= 2 && /(remplacements?|dispos\s*vac|^vacataires?$)/.test(normalizeText(rawName))) {
@@ -1252,12 +1271,14 @@ export function parseWorkbookArrayBuffer(
         continue;
       }
 
-      // Lignes non-salariés (totaux, effectifs, bannières de titres)
+      // Lignes non-salariés (totaux, effectifs, bannières de titres, commentaires longs)
       if (
         normName === 'a remplacer' ||
         normName === 'hublo' ||
         normName === 'as/aes jour' ||
-        /^(total|effectif|legende|remarque|planning |ide jour|ide nuit)/.test(normName)
+        normName.length > 48 ||
+        /[=]|https?:\/\//i.test(rawName) ||
+        /^(total|effectif|legende|remarque|planning |ide jour|ide nuit|semaine\b|horaire|note\b|rappel\b|attention\b|merci\b|nombre\b|nb\b|date\b|ferie\b|jour\s*ferie|du\s+\d|au\s+\d|mois\b|annee\b)/.test(normName)
       ) {
         continue;
       }
@@ -1371,7 +1392,13 @@ export function parseWorkbookArrayBuffer(
     }
   }
 
-  const professionals = Array.from(proMap.values()).filter((p) => Object.keys(p.entries).length > 0);
+  const professionals = Array.from(proMap.values()).filter((p) => {
+    const entries = Object.values(p.entries);
+    if (entries.length === 0) return false;
+    // Écarter les lignes purement parasites (uniquement des cellules "unknown" type en-têtes résiduels)
+    const hasRecognized = entries.some((e) => e.category !== 'unknown');
+    return hasRecognized;
+  });
   if (!parsedAnySheet || professionals.length === 0) {
     throw new Error(
       'Aucun professionnel ou onglet mensuel reconnu dans ce fichier. Vérifiez que le classeur contient les onglets mensuels, les noms en lignes et les jours en colonnes, ou ajustez le mapping.'
