@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg512" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0EA5E9" />
+      <stop offset="50%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#4F46E5" />
+    </linearGradient>
+    <linearGradient id="glass512" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.45)" />
+      <stop offset="100%" stop-color="rgba(255,255,255,0.12)" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg512)" />
+  <rect x="64" y="76" width="384" height="360" rx="72" fill="url(#glass512)" stroke="rgba(255,255,255,0.7)" stroke-width="4" />
+  <rect x="64" y="76" width="384" height="106" rx="52" fill="rgba(255,255,255,0.28)" />
+  <circle cx="160" cy="129" r="16" fill="#FFFFFF" />
+  <circle cx="352" cy="129" r="16" fill="#FFFFFF" />
+  <rect x="118" y="232" width="122" height="66" rx="26" fill="rgba(255,255,255,0.94)" />
+  <text x="179" y="279" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="40" font-weight="800" fill="#1D4ED8">A</text>
+  <rect x="272" y="232" width="122" height="66" rx="26" fill="rgba(255,255,255,0.94)" />
+  <text x="333" y="279" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="40" font-weight="800" fill="#9333EA">B</text>
+  <rect x="118" y="330" width="276" height="44" rx="22" fill="rgba(255,255,255,0.84)" />
+</svg>
