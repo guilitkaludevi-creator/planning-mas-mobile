@@ -42,6 +42,16 @@ rules_version = '2';
 //   - sourceId: string (optional, max 200 chars) - Source identifier
 //   - publishedBy: string (optional, max 200 chars) - Admin display name or identifier
 //
+// Collection: admin_config
+// Document ID: docId (alphanumeric/underscore/hyphen, 1..64 chars)
+// Access: Strictly admin-only read, create, update, and delete (never readable by unauthenticated users or non-admin accounts)
+// Used to sync admin-only secrets/config (e.g., Power Automate gateway URL and SharePoint sources) across devices and apps.
+// Fields:
+//   - updatedAt: timestamp | string (required; if string, 1..64 chars) - Last update timestamp
+//   - gatewayUrl: string (optional, max 2000 chars) - Power Automate universal gateway URL (may contain secret sig=)
+//   - updatedBy: string (optional, max 200 chars) - Admin display name or identifier
+//   - sources: list (optional, max 100 items) - SharePoint source configuration list
+//
 // Collection: admins
 // Document ID: uid (Firebase Auth UID)
 // Access: Owner read only (for client UI admin check), all client writes denied
@@ -158,6 +168,15 @@ service cloud.firestore {
         && isValidOptionalString(data, 'publishedBy', 200);
     }
 
+    function isValidAdminConfig(docId, data) {
+      return isValidMetaDocId(docId)
+        && hasRequiredFields(data, ['updatedAt'])
+        && isValidUpdatedAt(data.updatedAt)
+        && isValidOptionalString(data, 'gatewayUrl', 2000)
+        && isValidOptionalString(data, 'updatedBy', 200)
+        && (!('sources' in data) || isValidList(data.sources, 100));
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -188,6 +207,14 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if isAdmin() && isValidPlanningMonth(monthId, request.resource.data);
       allow delete: if isAdmin();
+    }
+
+    // Configuration privée de l'administrateur (ex. URL Power Automate avec sig=, sources SharePoint)
+    // Lecture, écriture et suppression strictement réservées aux administrateurs.
+    // Jamais accessible aux utilisateurs non authentifiés ou non-administrateurs.
+    match /admin_config/{docId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidAdminConfig(docId, request.resource.data);
     }
 
     // Liste blanche des administrateurs (gérée uniquement côté serveur / Console Firebase)

@@ -36,6 +36,7 @@ import {
   loadLiveSyncEnabled,
   loadMappingConfig,
   loadPinnedProByDispositif,
+  loadPowerAutomateGatewayUrl,
   loadShiftRules,
   loadSources,
   loadTheme,
@@ -48,6 +49,7 @@ import {
   saveLiveSyncEnabled,
   saveMappingConfig,
   savePinnedProForDispositif,
+  savePowerAutomateGatewayUrl,
   saveShiftRules,
   saveSources,
   saveTheme,
@@ -60,6 +62,7 @@ import {
   fetchSharePointWorkbook,
   getActiveMsalAccount,
   handleMsalRedirect,
+  resolveEffectiveDirectSyncUrl,
   signInMicrosoft365,
   signOutMicrosoft365,
 } from './services/sharepointClient';
@@ -69,8 +72,10 @@ import {
   deleteCloudPlanning,
   onFirebaseAdminChanged,
   publishDatasetToCloud,
+  saveAdminSyncConfig,
   signInFirebaseAdmin,
   signOutFirebaseAdmin,
+  subscribeAdminSyncConfig,
   subscribeToCloudCatalog,
   subscribeToCloudPlanning,
   type CloudSyncStatus,
@@ -180,6 +185,11 @@ export function App() {
   const [equityEnabled, setEquityEnabled] = useState<boolean>(() => loadEquityEnabled());
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('connecting');
   const [cloudAdminEmail, setCloudAdminEmail] = useState<string | null>(null);
+  const [powerAutomateGatewayUrl, setPowerAutomateGatewayUrl] = useState<string>(() =>
+    loadPowerAutomateGatewayUrl()
+  );
+  const adminSyncSavingRef = useRef(false);
+  const lastAllBgSyncRef = useRef<number>(0);
   const [dismissedRolloverYear, setDismissedRolloverYear] = useState<number | null>(() =>
     loadDismissedRolloverYear()
   );
@@ -266,6 +276,50 @@ export function App() {
       setCloudAdminEmail(user?.email ?? null);
     });
   }, []);
+
+  // Synchro temps réel admin_config/sync (passerelle Power Automate + sources SharePoint entre PC/mobile/2 apps)
+  useEffect(() => {
+    if (!cloudAdminEmail) return;
+    return subscribeAdminSyncConfig((cfg) => {
+      if (adminSyncSavingRef.current || !cfg) return;
+      if (cfg.gatewayUrl) {
+        setPowerAutomateGatewayUrl(cfg.gatewayUrl);
+        savePowerAutomateGatewayUrl(cfg.gatewayUrl);
+      }
+      if (Array.isArray(cfg.sources) && cfg.sources.length > 0) {
+        setSources((prev) => {
+          const mergedMap = new Map<string, SharePointSource>();
+          for (const s of prev) mergedMap.set(`${s.dispositif}__${s.year}`, s);
+          for (const rs of cfg.sources) mergedMap.set(`${rs.dispositif}__${rs.year}`, rs);
+          const merged = Array.from(mergedMap.values()).sort(
+            (a, b) => a.dispositif.localeCompare(b.dispositif) || a.year - b.year
+          );
+          saveSources(merged);
+          return merged;
+        });
+      }
+    });
+  }, [cloudAdminEmail]);
+
+  const persistAdminSyncConfig = useCallback(
+    (nextGateway: string, nextSources: SharePointSource[]) => {
+      if (!cloudAdminEmail) return;
+      adminSyncSavingRef.current = true;
+      void saveAdminSyncConfig(
+        { gatewayUrl: nextGateway, sources: nextSources },
+        cloudAdminEmail
+      )
+        .catch(() => {
+          // non bloquant
+        })
+        .finally(() => {
+          window.setTimeout(() => {
+            adminSyncSavingRef.current = false;
+          }, 800);
+        });
+    },
+    [cloudAdminEmail]
+  );
 
   // Écoute catalogue global de tous les dispositifs/années publiés
   useEffect(() => {
@@ -398,10 +452,11 @@ export function App() {
         return parsed;
       };
 
-      if (source.directSyncUrl?.trim()) {
+      const effectiveDirectUrl = resolveEffectiveDirectSyncUrl(source, powerAutomateGatewayUrl);
+      if (effectiveDirectUrl) {
         if (!silent) setIsSyncing(true);
         try {
-          const { buffer, fileName } = await fetchDirectWorkbookUrl(source.directSyncUrl);
+          const { buffer, fileName } = await fetchDirectWorkbookUrl(effectiveDirectUrl);
           const parsed = await applyParsed(buffer, fileName);
           if (!silent) {
             showToast(
@@ -453,6 +508,7 @@ export function App() {
       selectedDispositif,
       selectedYear,
       azureConfig,
+      powerAutomateGatewayUrl,
       shiftRules,
       mappingConfig,
       equityEnabled,
@@ -463,7 +519,9 @@ export function App() {
 
   const handleSyncAllSources = useCallback(async () => {
     const targets = sources.filter(
-      (s) => Boolean(s.directSyncUrl?.trim()) || Boolean(msalAccountName && azureConfig.clientId.trim())
+      (s) =>
+        Boolean(resolveEffectiveDirectSyncUrl(s, powerAutomateGatewayUrl)) ||
+        Boolean(msalAccountName && azureConfig.clientId.trim())
     );
     if (targets.length === 0) {
       showToast('Aucune source prête pour la synchronisation automatique.', 'info');
@@ -490,20 +548,33 @@ export function App() {
     } finally {
       setIsSyncing(false);
     }
-  }, [sources, msalAccountName, azureConfig.clientId, handleSyncSource, cloudAdminEmail, showToast]);
+  }, [sources, powerAutomateGatewayUrl, msalAccountName, azureConfig.clientId, handleSyncSource, cloudAdminEmail, showToast]);
 
-  // Live Auto-Sync : au chargement, au retour sur l'onglet/téléphone, et toutes les 60 s
+  // Live Auto-Sync : planning actif toutes les 60 s (+ autres plannings en arrière-plan toutes les 5 min côté Admin)
   useEffect(() => {
     if (!liveSyncEnabled || !activeSource) return;
     if (activeSource.dispositif !== selectedDispositif || activeSource.year !== selectedYear) return;
+    const activeEffectiveUrl = resolveEffectiveDirectSyncUrl(activeSource, powerAutomateGatewayUrl);
     const canSilentSync =
-      Boolean(activeSource.directSyncUrl?.trim()) || Boolean(msalAccountName && azureConfig.clientId.trim());
+      Boolean(activeEffectiveUrl) || Boolean(msalAccountName && azureConfig.clientId.trim());
     if (!canSilentSync) return;
 
     const triggerIfDue = (cooldownMs: number) => {
-      if (Date.now() - lastAutoSyncRef.current < cooldownMs) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void handleSyncSource(activeSource, { silent: true });
+      if (Date.now() - lastAutoSyncRef.current >= cooldownMs) {
+        void handleSyncSource(activeSource, { silent: true });
+      }
+      if (cloudAdminEmail && Date.now() - lastAllBgSyncRef.current >= 300_000) {
+        lastAllBgSyncRef.current = Date.now();
+        const others = sources.filter(
+          (s) =>
+            s.id !== activeSource.id &&
+            Boolean(resolveEffectiveDirectSyncUrl(s, powerAutomateGatewayUrl))
+        );
+        for (const other of others) {
+          void handleSyncSource(other, { silent: true });
+        }
+      }
     };
 
     triggerIfDue(5_000);
@@ -521,7 +592,7 @@ export function App() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', onFocus);
     };
-  }, [liveSyncEnabled, activeSource, selectedDispositif, selectedYear, msalAccountName, azureConfig.clientId, handleSyncSource]);
+  }, [liveSyncEnabled, activeSource, selectedDispositif, selectedYear, powerAutomateGatewayUrl, sources, cloudAdminEmail, msalAccountName, azureConfig.clientId, handleSyncSource]);
 
   // Retour redirection Microsoft 365
   useEffect(() => {
@@ -576,6 +647,19 @@ export function App() {
     }
   };
 
+  const handleSavePowerAutomateGatewayUrl = (url: string) => {
+    const trimmed = url.trim();
+    setPowerAutomateGatewayUrl(trimmed);
+    savePowerAutomateGatewayUrl(trimmed);
+    persistAdminSyncConfig(trimmed, sources);
+    showToast(
+      trimmed
+        ? 'Passerelle Power Automate enregistrée (auto-connexion active).'
+        : 'Passerelle Power Automate retirée.',
+      trimmed ? 'success' : 'info'
+    );
+  };
+
   const handleAddSource = (input: Omit<SharePointSource, 'id'>) => {
     const created: SharePointSource = {
       ...input,
@@ -586,17 +670,35 @@ export function App() {
     );
     setSources(next);
     saveSources(next);
+    persistAdminSyncConfig(powerAutomateGatewayUrl, next);
     setActiveSourceId(created.id);
     saveActiveSourceId(created.id);
     handleSelectSlot(created.dispositif, created.year);
-    showToast(`Source « ${created.label} » ajoutée et activée.`, 'success');
+    const effUrl = resolveEffectiveDirectSyncUrl(created, powerAutomateGatewayUrl);
+    if (effUrl) {
+      showToast(`Source « ${created.label} » ajoutée · connexion & publication auto…`, 'info');
+      void handleSyncSource(created, { activateSlot: true });
+    } else {
+      showToast(`Source « ${created.label} » ajoutée et activée.`, 'success');
+    }
   };
 
   const handleUpdateSource = (sourceId: string, patch: Partial<Omit<SharePointSource, 'id'>>) => {
-    const next = sources.map((s) => (s.id === sourceId ? { ...s, ...patch } : s));
+    let updatedItem: SharePointSource | null = null;
+    const next = sources.map((s) => {
+      if (s.id !== sourceId) return s;
+      updatedItem = { ...s, ...patch };
+      return updatedItem;
+    });
     setSources(next);
     saveSources(next);
-    showToast('Source SharePoint mise à jour.', 'success');
+    persistAdminSyncConfig(powerAutomateGatewayUrl, next);
+    if (updatedItem && resolveEffectiveDirectSyncUrl(updatedItem, powerAutomateGatewayUrl)) {
+      showToast('Source mise à jour · synchronisation auto…', 'info');
+      void handleSyncSource(updatedItem, { activateSlot: true });
+    } else {
+      showToast('Source SharePoint mise à jour.', 'success');
+    }
   };
 
   const handleSelectSource = (sourceId: string) => {
@@ -613,6 +715,7 @@ export function App() {
     if (next.length === 0) return;
     setSources(next);
     saveSources(next);
+    persistAdminSyncConfig(powerAutomateGatewayUrl, next);
     if (activeSourceId === sourceId) {
       setActiveSourceId(next[0].id);
       saveActiveSourceId(next[0].id);
@@ -869,7 +972,13 @@ export function App() {
           activeSource={activeSource}
           theme={theme}
           isSyncing={isSyncing}
-          liveSyncActive={liveSyncEnabled && Boolean(activeSource?.directSyncUrl || msalAccountName)}
+          liveSyncActive={
+            liveSyncEnabled &&
+            Boolean(
+              (activeSource && resolveEffectiveDirectSyncUrl(activeSource, powerAutomateGatewayUrl)) ||
+                msalAccountName
+            )
+          }
           isAdmin={Boolean(cloudAdminEmail)}
           isAdminTabActive={activeTab === 'admin'}
           onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
@@ -1020,6 +1129,8 @@ export function App() {
             equityEnabled={equityEnabled}
             cloudStatus={cloudStatus}
             cloudAdminEmail={cloudAdminEmail}
+            powerAutomateGatewayUrl={powerAutomateGatewayUrl}
+            onSavePowerAutomateGatewayUrl={handleSavePowerAutomateGatewayUrl}
             onToggleLiveSync={handleToggleLiveSync}
             onToggleEquity={handleToggleEquity}
             dismissedRolloverYear={dismissedRolloverYear}

@@ -1,5 +1,5 @@
 import { PublicClientApplication, type AccountInfo, type AuthenticationResult } from '@azure/msal-browser';
-import type { AzureAuthConfig, ParsedSharePointUrl } from '../types/planning';
+import type { AzureAuthConfig, ParsedSharePointUrl, SharePointSource } from '../types/planning';
 
 const BASE_GRAPH_SCOPES = ['User.Read', 'Files.Read.All'];
 
@@ -127,6 +127,24 @@ export function parseSharePointUrl(rawUrl: string): ParsedSharePointUrl {
     }
   }
 
+  // Extraire le siteRelativePath quand l'URL pointe directement vers un .xlsx
+  let siteRelativePath: string | null = null;
+  const decodedPath = (() => {
+    try {
+      return decodeURIComponent(parsed.pathname);
+    } catch {
+      return parsed.pathname;
+    }
+  })();
+  if (/\.xlsx?$/i.test(decodedPath)) {
+    const cleanPath = decodedPath.replace(/^\/:[a-z]:\/[a-z]/i, '');
+    if (sitePath && cleanPath.toLowerCase().startsWith(sitePath.toLowerCase())) {
+      siteRelativePath = cleanPath.slice(sitePath.length) || null;
+    } else if (cleanPath.startsWith('/')) {
+      siteRelativePath = cleanPath;
+    }
+  }
+
   const isExcelLink =
     parsed.pathname.includes('/:x:/') ||
     /\.xlsx?$/i.test(parsed.pathname) ||
@@ -140,9 +158,56 @@ export function parseSharePointUrl(rawUrl: string): ParsedSharePointUrl {
     hostname: parsed.hostname,
     sitePath,
     sourcedocGuid,
+    siteRelativePath,
     shareId,
     isExcelLink,
   };
+}
+
+/**
+ * Construit automatiquement l'URL de synchronisation directe via une unique passerelle
+ * HTTP Power Automate universelle en injectant `?guid=<sourcedocGuid>` ou `?path=<siteRelativePath>`
+ * sans altérer les paramètres de sécurité existants (`sig=`, `api-version=`, etc.).
+ */
+export function buildGatewaySyncUrl(gatewayUrl: string, sharePointUrl: string): string | null {
+  const gw = gatewayUrl.trim();
+  if (!gw) return null;
+  let parsedGw: URL;
+  try {
+    parsedGw = new URL(gw);
+  } catch {
+    return null;
+  }
+  if (parsedGw.protocol !== 'https:') return null;
+
+  const sp = parseSharePointUrl(sharePointUrl);
+  if (!sp.isValid) return null;
+
+  if (sp.sourcedocGuid) {
+    parsedGw.searchParams.delete('path');
+    parsedGw.searchParams.set('guid', sp.sourcedocGuid);
+    return parsedGw.toString();
+  }
+  if (sp.siteRelativePath) {
+    parsedGw.searchParams.delete('guid');
+    parsedGw.searchParams.set('path', sp.siteRelativePath);
+    return parsedGw.toString();
+  }
+  return null;
+}
+
+/**
+ * Résout l'URL directe effective pour une source :
+ * priorité à `directSyncUrl` individuelle, sinon passe automatiquement par la passerelle universelle.
+ */
+export function resolveEffectiveDirectSyncUrl(
+  source: Pick<SharePointSource, 'url' | 'directSyncUrl'>,
+  gatewayUrl?: string
+): string | null {
+  const explicit = source.directSyncUrl?.trim();
+  if (explicit) return explicit;
+  if (!gatewayUrl?.trim()) return null;
+  return buildGatewaySyncUrl(gatewayUrl, source.url);
 }
 
 let cachedPca: PublicClientApplication | null = null;

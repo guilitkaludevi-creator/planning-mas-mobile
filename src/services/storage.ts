@@ -31,6 +31,7 @@ const KEYS = {
   liveSync: 'planning_mas_live_sync_v1',
   equityEnabled: 'planning_mas_equity_v1',
   dismissedRolloverYear: 'planning_mas_dismissed_rollover_year_v1',
+  powerAutomateGatewayUrl: 'planning_mas_pa_gateway_v1',
 } as const;
 
 function safeGet<T>(key: string, fallback: T): T {
@@ -315,4 +316,25 @@ export function loadDismissedRolloverYear(): number | null {
 
 export function saveDismissedRolloverYear(year: number): void {
   safeSet(KEYS.dismissedRolloverYear, year);
+}
+
+export function loadPowerAutomateGatewayUrl(): string {
+  const saved = safeGet<string>(KEYS.powerAutomateGatewayUrl, '');
+  if (typeof saved === 'string' && saved.trim()) return saved.trim();
+  // Migration douce : réutiliser une URL directe Power Automate déjà renseignée sur une source
+  const sources = safeGet<SharePointSource[]>(KEYS.sources, []);
+  if (Array.isArray(sources)) {
+    const match = sources.find((s) => {
+      const u = s.directSyncUrl?.trim() || '';
+      return u.startsWith('https://') && /(logic\.azure\.com|powerplatform\.com|powerautomate\.com)/i.test(u);
+    });
+    if (match?.directSyncUrl) {
+      return match.directSyncUrl.trim();
+    }
+  }
+  return '';
+}
+
+export function savePowerAutomateGatewayUrl(url: string): void {
+  safeSet(KEYS.powerAutomateGatewayUrl, url.trim());
 }

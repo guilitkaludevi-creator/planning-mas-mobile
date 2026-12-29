@@ -17,6 +17,7 @@ import {
   getDocs,
   getFirestore,
   onSnapshot,
+  setDoc,
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
@@ -26,11 +27,13 @@ import {
   inferDispositifFromText,
 } from '../data/defaultConfig';
 import type {
+  AdminSyncConfig,
   CloudPlanningSummary,
   DayEntry,
   DispositifId,
   PlanningDataset,
   Professional,
+  SharePointSource,
 } from '../types/planning';
 import { isMobileOrStandalone } from './sharepointClient';
 
@@ -47,6 +50,8 @@ const META_COLLECTION = 'planning_meta';
 const LEGACY_META_DOC_ID = 'active';
 const LEGACY_MONTHS_COLLECTION = 'planning_months';
 const SUB_MONTHS_COLLECTION = 'months';
+const ADMIN_CONFIG_COLLECTION = 'admin_config';
+const ADMIN_CONFIG_DOC_ID = 'sync';
 
 let appInstance: FirebaseApp | null = null;
 let dbInstance: Firestore | null = null;
@@ -452,4 +457,53 @@ export function subscribeToCloudPlanning(
     unsubMeta();
     if (unsubMonths) unsubMonths();
   };
+}
+
+/**
+ * Enregistre la passerelle Power Automate universelle et les sources SharePoint
+ * dans `admin_config/sync` (STRICTEMENT réservé à l'administrateur authentifié).
+ */
+export async function saveAdminSyncConfig(
+  config: { gatewayUrl: string; sources: SharePointSource[] },
+  adminEmail: string
+): Promise<void> {
+  const { db } = ensureFirebase();
+  const payload: AdminSyncConfig = stripUndefined({
+    gatewayUrl: config.gatewayUrl.trim(),
+    sources: config.sources,
+    updatedAt: new Date().toISOString(),
+    updatedBy: adminEmail,
+  });
+  await setDoc(doc(db, ADMIN_CONFIG_COLLECTION, ADMIN_CONFIG_DOC_ID), payload);
+}
+
+/**
+ * Écoute `admin_config/sync` pour partager la passerelle Power Automate et la liste
+ * des liens SharePoint entre `planning-mas-mobile`, `mas-hub-planning-hs`, PC et téléphone Admin.
+ * À appeler UNIQUEMENT lorsque l'admin Firebase est connecté.
+ */
+export function subscribeAdminSyncConfig(
+  onConfig: (config: AdminSyncConfig | null) => void,
+  onError?: (message: string) => void
+): () => void {
+  const { db } = ensureFirebase();
+  return onSnapshot(
+    doc(db, ADMIN_CONFIG_COLLECTION, ADMIN_CONFIG_DOC_ID),
+    (snap) => {
+      if (!snap.exists()) {
+        onConfig(null);
+        return;
+      }
+      const data = snap.data() as Partial<AdminSyncConfig>;
+      onConfig({
+        gatewayUrl: typeof data.gatewayUrl === 'string' ? data.gatewayUrl : '',
+        sources: Array.isArray(data.sources) ? (data.sources as SharePointSource[]) : [],
+        updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
+        updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
+      });
+    },
+    (err) => {
+      onError?.(err.message);
+    }
+  );
 }

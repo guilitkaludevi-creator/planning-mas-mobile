@@ -148,7 +148,15 @@ export interface ParsedSharePointUrl {
   hostname: string;
   sitePath: string;
   sourcedocGuid: string | null;
+  siteRelativePath?: string | null;
   shareId: string;
   isExcelLink: boolean;
   error?: string;
+}
+
+export interface AdminSyncConfig {
+  gatewayUrl: string;
+  sources: SharePointSource[];
+  updatedAt: string;
+  updatedBy?: string;
 }

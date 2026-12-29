@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { fetchDirectWorkbookUrl, getGraphScopes, parseSharePointUrl } from '../sharepointClient';
+import {
+  buildGatewaySyncUrl,
+  fetchDirectWorkbookUrl,
+  getGraphScopes,
+  parseSharePointUrl,
+  resolveEffectiveDirectSyncUrl,
+} from '../sharepointClient';
 import {
   detectMonthFromSheetName,
   generateSampleWorkbook,
@@ -405,5 +411,30 @@ describe('Multi-dispositifs (6 dispositifs × 2 années) & horaires nuit', () =>
     expect(getCurrentYearPair(new Date(2026, 11, 29))).toEqual([2026, 2027]);
     expect(getCurrentYearPair(new Date(2027, 0, 1))).toEqual([2027, 2028]);
     expect(getCurrentYearPair(new Date(2028, 0, 1))).toEqual([2028, 2029]);
+  });
+
+  it('construit automatiquement l’URL passerelle Power Automate (guid ou path) sans altérer les paramètres existants', () => {
+    const gw = 'https://prod-00.westeurope.logic.azure.com/workflows/abc/triggers/manual/paths/invoke?api-version=2016-06-01&sp=%2Ftriggers%2Fmanual%2Frun&token=FAKE_TEST';
+    const doc2Url =
+      'https://fsjdparis.sharepoint.com/:x:/r/sites/planningmas-tidf-EquipeEncadrement/_layouts/15/doc2.aspx?action=edit&sourcedoc=%7Bfaf9204e-0363-4774-94c0-3c2b695f8e13%7D';
+    const builtGuid = buildGatewaySyncUrl(gw, doc2Url);
+    expect(builtGuid).toContain('guid=faf9204e-0363-4774-94c0-3c2b695f8e13');
+    expect(builtGuid).toContain('token=FAKE_TEST');
+    expect(builtGuid).toContain('api-version=2016-06-01');
+
+    const pathUrl =
+      'https://fsjdparis.sharepoint.com/sites/planningmas-tidf-EquipeEncadrement/Shared%20Documents/PLANNING/PLANNING%20AS%20NUIT%202026.xlsx';
+    const sp = parseSharePointUrl(pathUrl);
+    expect(sp.siteRelativePath).toBe('/Shared Documents/PLANNING/PLANNING AS NUIT 2026.xlsx');
+    const builtPath = buildGatewaySyncUrl(gw, pathUrl);
+    expect(builtPath).toContain('path=%2FShared+Documents%2FPLANNING%2FPLANNING+AS+NUIT+2026.xlsx');
+    expect(builtPath).toContain('token=FAKE_TEST');
+
+    // Priorité à directSyncUrl si renseignée, sinon passerelle universelle
+    expect(resolveEffectiveDirectSyncUrl({ url: doc2Url, directSyncUrl: 'https://custom.example/file.xlsx' }, gw)).toBe(
+      'https://custom.example/file.xlsx'
+    );
+    expect(resolveEffectiveDirectSyncUrl({ url: doc2Url }, gw)).toBe(builtGuid);
+    expect(resolveEffectiveDirectSyncUrl({ url: doc2Url }, '')).toBeNull();
   });
 });

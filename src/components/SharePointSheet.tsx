@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   CheckCircle2,
@@ -36,7 +36,11 @@ import type {
   SharePointSource,
   ShiftRule,
 } from '../types/planning';
-import { getAppRedirectUri, parseSharePointUrl } from '../services/sharepointClient';
+import {
+  getAppRedirectUri,
+  parseSharePointUrl,
+  resolveEffectiveDirectSyncUrl,
+} from '../services/sharepointClient';
 
 interface SharePointSheetProps {
   sources: SharePointSource[];
@@ -54,6 +58,8 @@ interface SharePointSheetProps {
   equityEnabled: boolean;
   cloudStatus: string;
   cloudAdminEmail: string | null;
+  powerAutomateGatewayUrl?: string;
+  onSavePowerAutomateGatewayUrl?: (url: string) => void;
   onToggleLiveSync: (enabled: boolean) => void;
   onToggleEquity: (enabled: boolean) => void;
   onDismissRolloverYear?: (year: number) => void;
@@ -105,6 +111,8 @@ export function SharePointSheet({
   initialBaseYear,
   cloudStatus,
   cloudAdminEmail,
+  powerAutomateGatewayUrl = '',
+  onSavePowerAutomateGatewayUrl,
   onToggleLiveSync,
   onToggleEquity,
   onCloudSignIn,
@@ -160,6 +168,10 @@ export function SharePointSheet({
   const [importYear, setImportYear] = useState<number>(selectedYear || 2027);
 
   const [loginHintDraft, setLoginHintDraft] = useState(azureConfig.loginHint ?? '');
+  const [gatewayDraft, setGatewayDraft] = useState(powerAutomateGatewayUrl);
+  useEffect(() => {
+    setGatewayDraft(powerAutomateGatewayUrl);
+  }, [powerAutomateGatewayUrl]);
   const [clientIdDraft, setClientIdDraft] = useState(azureConfig.clientId);
   const [tenantIdDraft, setTenantIdDraft] = useState(azureConfig.tenantId);
   const [includeSitesDraft, setIncludeSitesDraft] = useState(Boolean(azureConfig.includeSitesScope));
@@ -197,10 +209,21 @@ export function SharePointSheet({
   const syncableCount = useMemo(
     () =>
       sources.filter(
-        (s) => Boolean(s.directSyncUrl?.trim()) || Boolean(msalAccountName && azureConfig.clientId.trim())
+        (s) =>
+          Boolean(resolveEffectiveDirectSyncUrl(s, powerAutomateGatewayUrl)) ||
+          Boolean(msalAccountName && azureConfig.clientId.trim())
       ).length,
-    [sources, msalAccountName, azureConfig.clientId]
+    [sources, powerAutomateGatewayUrl, msalAccountName, azureConfig.clientId]
   );
+
+  const formAutoSyncPreview = useMemo(() => {
+    if (formDirectUrl.trim()) return 'explicit';
+    if (!formUrl.trim() || !powerAutomateGatewayUrl.trim()) return 'none';
+    const parsed = parseSharePointUrl(formUrl);
+    if (!parsed.isValid) return 'none';
+    if (parsed.sourcedocGuid || parsed.siteRelativePath) return 'gateway';
+    return 'missing_guid';
+  }, [formUrl, formDirectUrl, powerAutomateGatewayUrl]);
 
   const openAddForSlot = (dispositif: DispositifId, year: number) => {
     const opt = getDispositifOption(dispositif);
@@ -479,6 +502,46 @@ export function SharePointSheet({
           </div>
         )}
 
+        {/* Passerelle Power Automate universelle (1 seul flux -> tous vos SharePoint 2026/2027/2028+) */}
+        <div
+          className="sp-source-card"
+          style={{
+            borderColor: powerAutomateGatewayUrl.trim()
+              ? 'rgba(16, 185, 129, 0.42)'
+              : 'var(--glass-border-subtle)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--ink-primary)' }}>
+              Passerelle Power Automate universelle
+            </div>
+            <span className={`status-badge ${powerAutomateGatewayUrl.trim() ? 'ok' : 'warn'}`}>
+              {powerAutomateGatewayUrl.trim() ? 'Auto-connexion active' : 'À configurer'}
+            </span>
+          </div>
+          <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)', lineHeight: 1.4 }}>
+            Collez l’URL HTTPS du flux unique <strong>Sync Planning MAS Mobile</strong> : dès que vous ajoutez un lien SharePoint (2026, 2027, 2028…), l’app se connecte, lit le fichier et le publie en live sur Firestore pour tous les téléphones.
+            {cloudAdminEmail ? ' Synchronisée automatiquement entre vos 2 apps.' : ''}
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <input
+              type="url"
+              className="glass-input field-input"
+              style={{ flex: '1 1 220px', fontSize: 12 }}
+              placeholder="https://... (URL HTTP du flux Power Automate universel)"
+              value={gatewayDraft}
+              onChange={(e) => setGatewayDraft(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-sm btn-primary pressable"
+              onClick={() => onSavePowerAutomateGatewayUrl?.(gatewayDraft.trim())}
+            >
+              Enregistrer
+            </button>
+          </div>
+        </div>
+
         {/* Sélecteur de paire d'années (année en cours + année suivante) */}
         <div className="sp-pair-bar">
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -624,12 +687,26 @@ export function SharePointSheet({
                 onChange={(e) => setFormDirectUrl(e.target.value)}
               />
             </label>
+            {formAutoSyncPreview === 'gateway' && (
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#047857' }}>
+                ✓ Connexion Power Automate &amp; publication Firestore automatiques dès l’enregistrement !
+              </div>
+            )}
+            {formAutoSyncPreview === 'missing_guid' && (
+              <div style={{ fontSize: 11.5, fontWeight: 600, color: '#92400e' }}>
+                Astuce : ce lien court ne contient pas d’identifiant `sourcedoc` ni `.xlsx`. Ouvrez le fichier dans SharePoint/Teams et copiez l’URL complète `doc2.aspx?sourcedoc=...` (ou renseignez une URL directe Power Automate ci-dessous).
+              </div>
+            )}
             {urlError && (
               <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--status-absence)' }}>{urlError}</div>
             )}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="submit" className="btn btn-sm btn-primary pressable">
-                {editingSourceId ? 'Enregistrer les modifications' : 'Enregistrer & activer'}
+                {editingSourceId
+                  ? 'Enregistrer & synchroniser'
+                  : formAutoSyncPreview === 'gateway' || formAutoSyncPreview === 'explicit'
+                  ? 'Enregistrer, sync & publier'
+                  : 'Enregistrer & activer'}
               </button>
               <button
                 type="button"
@@ -761,11 +838,15 @@ export function SharePointSheet({
                             Synchro : {new Date(src.lastSyncedAt).toLocaleString('fr-FR')}
                           </div>
                         )}
-                        {src.directSyncUrl && (
+                        {src.directSyncUrl ? (
                           <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--status-rest)' }}>
                             Flux direct Power Automate / .xlsx prêt
                           </div>
-                        )}
+                        ) : resolveEffectiveDirectSyncUrl(src, powerAutomateGatewayUrl) ? (
+                          <div style={{ fontSize: 11, fontWeight: 700, color: '#047857' }}>
+                            Auto Power Automate prêt (passerelle universelle)
+                          </div>
+                        ) : null}
 
                         <div className="sp-source-actions">
                           {!isActiveSource && (
