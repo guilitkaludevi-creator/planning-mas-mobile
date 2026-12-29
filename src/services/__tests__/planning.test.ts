@@ -7,6 +7,7 @@ import {
   resolveEffectiveDirectSyncUrl,
 } from '../sharepointClient';
 import {
+  applyBannerShiftOverrides,
   detectMonthFromSheetName,
   generateSampleWorkbook,
   parseShiftCell,
@@ -567,5 +568,23 @@ describe('Multi-dispositifs (6 dispositifs × 2 années) & horaires nuit', () =>
     expect(ds.professionals[0].entries['2026-01-05']?.startTime).toBe('21:00');
     expect(ds.professionals[0].entries['2026-02-01']?.unit).toBe('MAS');
     expect(ds.professionals[0].entries['2026-02-01']?.startTime).toBe('21:00');
+  });
+
+  it('ne laisse JAMAIS les pauses du bandeau I2 écraser les horaires M1/M2/M3 (MAI 2026 & DEC 2026)', () => {
+    const maiBanner = [
+      ['Planning AS/AES M1 07h-18h ;  M2: 08h30-19h30; M3: 10h30-21h30    Pause-déjeuner:  M1: 11h00-12h00; M2:13h30 - 14h30 M3: 15h-16h'],
+    ];
+    const maiRules = applyBannerShiftOverrides(maiBanner, DEFAULT_SHIFT_RULES);
+    expect(maiRules.find((r) => r.code === 'M1')).toMatchObject({ startTime: '07:00', endTime: '18:00', pauseStart: '11:00', pauseEnd: '12:00', netHours: 10 });
+    expect(maiRules.find((r) => r.code === 'M2')).toMatchObject({ startTime: '08:30', endTime: '19:30', pauseStart: '13:30', pauseEnd: '14:30', netHours: 10 });
+    expect(maiRules.find((r) => r.code === 'M3')).toMatchObject({ startTime: '10:30', endTime: '21:30', pauseStart: '15:00', pauseEnd: '16:00', netHours: 10 });
+
+    const decBanner = [
+      ['Planning  M1 07h-16h ;  M2: 08h-20h; M3: 9h30-21h30    Pause:  M1: 11h30-12h30; M2a:13h-14h; M2b et M3: 13h30-14h30'],
+    ];
+    const decRules = applyBannerShiftOverrides(decBanner, DEFAULT_SHIFT_RULES);
+    expect(decRules.find((r) => r.code === 'M1')).toMatchObject({ startTime: '07:00', endTime: '16:00', pauseStart: '11:30', pauseEnd: '12:30', netHours: 8 });
+    expect(decRules.find((r) => r.code === 'M2')).toMatchObject({ startTime: '08:00', endTime: '20:00', pauseStart: '13:00', pauseEnd: '14:00', netHours: 11 });
+    expect(decRules.find((r) => r.code === 'M3')).toMatchObject({ startTime: '09:30', endTime: '21:30', pauseStart: '13:30', pauseEnd: '14:30', netHours: 11 });
   });
 });

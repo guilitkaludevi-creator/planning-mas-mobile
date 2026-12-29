@@ -971,23 +971,34 @@ function detectColumnsForSheet(
 }
 
 /**
- * Lit les horaires M1/M2/M3 éventuellement inscrits dans les 4 premières lignes d'un onglet AS_JOUR
- * (ex: 2026 "M1 07h-18h ; M2: 08h30-19h30; M3: 10h30-21h30" vs 2027 "M1 07h-16h ; M2: 08h-20h; M3: 9h30-21h30").
+ * Lit les horaires M1/M2/M3 ET leurs pauses éventuellement inscrits dans les 4 premières lignes d'un onglet AS_JOUR
+ * Ex. MAI 2026 : "Planning AS/AES M1 07h-18h ; M2: 08h30-19h30; M3: 10h30-21h30 Pause-déjeuner: M1: 11h00-12h00; M2:13h30 - 14h30 M3: 15h-16h"
+ * Ex. DEC 2026 / 2027 : "Planning M1 07h-16h ; M2: 08h-20h; M3: 9h30-21h30 Pause: M1: 11h30-12h30; M2a:13h-14h; M2b et M3: 13h30-14h30"
  */
-function applyBannerShiftOverrides(rows: unknown[][], baseRules: ShiftRule[]): ShiftRule[] {
+export function applyBannerShiftOverrides(rows: unknown[][], baseRules: ShiftRule[]): ShiftRule[] {
   const banner = rows
     .slice(0, 5)
     .flat()
     .map((v) => String(v ?? ''))
-    .join(' ');
-  const rx = /\b(M[123])\s*[:=]?\s*(\d{1,2}[hH:]\d{0,2})\s*[-–]\s*(\d{1,2}[hH:]\d{0,2})/g;
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Séparer impérativement la partie "horaires" (avant "Pause") de la partie "pauses" (après "Pause")
+  // afin que M1: 11h30-12h30 (pause) n'écrase JAMAIS M1: 07h-16h (horaire de travail) !
+  const pauseSplit = banner.split(/\bpause(?:\s*[-–]?\s*d[eé]jeuner)?\s*:/i);
+  const workPart = pauseSplit[0] || '';
+  const pausePart = pauseSplit.slice(1).join(' ') || '';
+
+  const workRx = /\b(M[123])\s*[:=]?\s*(\d{1,2}[hH:]\d{0,2})\s*[-–]\s*(\d{1,2}[hH:]\d{0,2})/g;
   const overrides = new Map<string, { startTime: string; endTime: string; grossHours: number }>();
   let m: RegExpExecArray | null;
-  while ((m = rx.exec(banner)) !== null) {
+  while ((m = workRx.exec(workPart)) !== null) {
     const code = m[1].toUpperCase();
+    if (overrides.has(code)) continue;
     const sMin = parseTimeToMinutes(m[2]);
     const eMin = parseTimeToMinutes(m[3]);
-    if (sMin !== null && eMin !== null && eMin > sMin) {
+    if (sMin !== null && eMin !== null && eMin > sMin && eMin - sMin >= 6 * 60) {
       overrides.set(code, {
         startTime: formatTimeMinutes(sMin),
         endTime: formatTimeMinutes(eMin),
@@ -995,17 +1006,56 @@ function applyBannerShiftOverrides(rows: unknown[][], baseRules: ShiftRule[]): S
       });
     }
   }
-  if (overrides.size === 0) return baseRules;
+
+  // Parser optionnellement les pauses exactes du bandeau (ex: "M1: 11h00-12h00; M2:13h30 - 14h30 M3: 15h-16h")
+  const pauseOverrides = new Map<string, { pauseStart: string; pauseEnd: string; pauseMinutes: number }>();
+  if (pausePart) {
+    const pauseRx = /\b(M[123](?:[abAB])?)(?:\s+et\s+(M[123](?:[abAB])?))?\s*[:=]?\s*(\d{1,2}[hH:]\d{0,2})\s*[-–]\s*(\d{1,2}[hH:]\d{0,2})/g;
+    let pm: RegExpExecArray | null;
+    while ((pm = pauseRx.exec(pausePart)) !== null) {
+      const sMin = parseTimeToMinutes(pm[3]);
+      const eMin = parseTimeToMinutes(pm[4]);
+      if (sMin === null || eMin === null || eMin <= sMin) continue;
+      const dur = eMin - sMin;
+      if (dur > 3 * 60) continue;
+      const info = {
+        pauseStart: formatTimeMinutes(sMin),
+        pauseEnd: formatTimeMinutes(eMin),
+        pauseMinutes: dur,
+      };
+      const targets = [pm[1], pm[2]].filter(Boolean) as string[];
+      for (const t of targets) {
+        const key = t.toUpperCase();
+        // Pour M2a -> M2 base pause, pour M2b -> ignoré (géré par groupBPauseOffsetMinutes: 30)
+        const mapped = key === 'M2A' ? 'M2' : key === 'M2B' ? '' : key;
+        if (mapped && !pauseOverrides.has(mapped)) {
+          pauseOverrides.set(mapped, info);
+        }
+      }
+    }
+  }
+
+  if (overrides.size === 0 && pauseOverrides.size === 0) return baseRules;
   return baseRules.map((r) => {
-    const ov = overrides.get(r.code.toUpperCase());
-    if (!ov) return r;
-    const pauseMin = r.pauseMinutes || 60;
+    const code = r.code.toUpperCase();
+    const ov = overrides.get(code);
+    const pov = pauseOverrides.get(code);
+    if (!ov && !pov) return r;
+    const startTime = ov?.startTime ?? r.startTime;
+    const endTime = ov?.endTime ?? r.endTime;
+    const grossHours = ov?.grossHours ?? r.grossHours;
+    const pauseStart = pov?.pauseStart ?? r.pauseStart;
+    const pauseEnd = pov?.pauseEnd ?? r.pauseEnd;
+    const pauseMinutes = pov?.pauseMinutes ?? r.pauseMinutes ?? 60;
     return {
       ...r,
-      startTime: ov.startTime,
-      endTime: ov.endTime,
-      grossHours: ov.grossHours,
-      netHours: Math.max(0, Math.round((ov.grossHours - pauseMin / 60) * 100) / 100),
+      startTime,
+      endTime,
+      grossHours,
+      pauseStart,
+      pauseEnd,
+      pauseMinutes,
+      netHours: Math.max(0, Math.round((grossHours - pauseMinutes / 60) * 100) / 100),
     };
   });
 }

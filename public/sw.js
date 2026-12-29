@@ -1,4 +1,4 @@
-const CACHE_NAME = 'planning-mas-v12';
+const CACHE_NAME = 'planning-mas-v13';
 const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.svg', './icon-512.svg'];
 
 self.addEventListener('install', (event) => {
