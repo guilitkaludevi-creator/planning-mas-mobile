@@ -138,6 +138,86 @@ export const DEFAULT_MAPPING_CONFIG: ParserMappingConfig = {
   defaultYear: new Date().getFullYear(),
 };
 
+export const AS_JOUR_2026_SHIFT_OVERRIDES: Record<string, Partial<ShiftRule>> = {
+  M1: {
+    label: 'Poste M1 (Matin)',
+    startTime: '07:00',
+    endTime: '18:00',
+    pauseStart: '11:30',
+    pauseEnd: '12:30',
+    pauseMinutes: 60,
+    netHours: 10.0,
+    grossHours: 11.0,
+    groupBPauseOffsetMinutes: 0,
+  },
+  M2: {
+    label: 'Poste M2 (Journée)',
+    startTime: '08:30',
+    endTime: '19:30',
+    pauseStart: '13:00',
+    pauseEnd: '14:00',
+    pauseMinutes: 60,
+    netHours: 10.0,
+    grossHours: 11.0,
+    groupBPauseOffsetMinutes: 30,
+  },
+  M3: {
+    label: 'Poste M3 (Soir)',
+    startTime: '10:30',
+    endTime: '21:30',
+    pauseStart: '13:30',
+    pauseEnd: '14:30',
+    pauseMinutes: 60,
+    netHours: 10.0,
+    grossHours: 11.0,
+    groupBPauseOffsetMinutes: 0,
+  },
+};
+
+export function getEffectiveShiftRulesForPlanning(
+  baseRules: ShiftRule[],
+  dispositif?: DispositifId,
+  year?: number
+): ShiftRule[] {
+  if (dispositif === 'AS_JOUR' && typeof year === 'number' && year <= 2026) {
+    return baseRules.map((r) => {
+      const ov = AS_JOUR_2026_SHIFT_OVERRIDES[r.code.toUpperCase()];
+      return ov ? { ...r, ...ov } : r;
+    });
+  }
+  return baseRules;
+}
+
+export const MDRA_TIME_PAUSE_RULES: Array<{
+  startTime: string;
+  endTime: string;
+  pauseMinutes: number;
+  netHours: number;
+}> = [
+  { startTime: '07:00', endTime: '20:00', pauseMinutes: 60, netHours: 12 },
+  { startTime: '07:15', endTime: '20:15', pauseMinutes: 60, netHours: 12 },
+  { startTime: '08:30', endTime: '21:30', pauseMinutes: 60, netHours: 12 },
+  { startTime: '07:00', endTime: '17:30', pauseMinutes: 30, netHours: 10 },
+  { startTime: '11:00', endTime: '21:30', pauseMinutes: 30, netHours: 10 },
+  { startTime: '08:30', endTime: '19:00', pauseMinutes: 30, netHours: 10 },
+  { startTime: '09:30', endTime: '20:00', pauseMinutes: 30, netHours: 10 },
+  { startTime: '09:30', endTime: '18:00', pauseMinutes: 30, netHours: 8 },
+];
+
+export const NIGHT_SHIFT_UNIT_MAP: Record<string, string> = {
+  T1: 'U1',
+  T2: 'U2',
+  T3: 'U3',
+  TM: 'MDRA',
+  MDRA: 'MDRA',
+  MDRE: 'MDRA',
+  TV: 'VOLANT',
+  MAS: 'MAS',
+  REPIT: 'REPIT',
+  INTERNAT: 'INTERNAT',
+  T: 'NUIT',
+};
+
 /**
  * Règles horaires & motifs réels extraits de PLANNING AS JOUR 2027.xlsx (onglets JAN & Legende).
  */
@@ -217,6 +297,18 @@ export const DEFAULT_SHIFT_RULES: ShiftRule[] = [
     grossHours: 10.5,
     category: 'work',
   },
+  // Codes Nuit réels (AS_NUIT & IDE_NUIT 2026/2027)
+  { code: 'T', label: 'Nuit', startTime: '21:00', endTime: '07:00', pauseStart: '', pauseEnd: '', pauseMinutes: 0, netHours: 10.0, grossHours: 10.0, category: 'work' },
+  { code: 'T1', label: 'Nuit Unité 1', startTime: '21:00', endTime: '07:00', pauseStart: '', pauseEnd: '', pauseMinutes: 0, netHours: 10.0, grossHours: 10.0, category: 'work' },
+  { code: 'T2', label: 'Nuit Unité 2', startTime: '21:00', endTime: '07:00', pauseStart: '', pauseEnd: '', pauseMinutes: 0, netHours: 10.0, grossHours: 10.0, category: 'work' },
+  { code: 'T3', label: 'Nuit Unité 3', startTime: '21:00', endTime: '07:00', pauseStart: '', pauseEnd: '', pauseMinutes: 0, netHours: 10.0, grossHours: 10.0, category: 'work' },
+  { code: 'TM', label: 'Nuit Maison des répits', startTime: '21:00', endTime: '07:00', pauseStart: '', pauseEnd: '', pauseMinutes: 0, netHours: 10.0, grossHours: 10.0, category: 'work' },
+  { code: 'TV', label: 'Nuit Appartements / Volant', startTime: '21:00', endTime: '07:00', pauseStart: '', pauseEnd: '', pauseMinutes: 0, netHours: 10.0, grossHours: 10.0, category: 'work' },
+  { code: 'MAS', label: 'Nuit MAS', startTime: '21:00', endTime: '07:00', pauseStart: '', pauseEnd: '', pauseMinutes: 0, netHours: 10.0, grossHours: 10.0, category: 'work' },
+  { code: 'MDRE', label: 'Nuit MDRE', startTime: '21:00', endTime: '07:00', pauseStart: '', pauseEnd: '', pauseMinutes: 0, netHours: 10.0, grossHours: 10.0, category: 'work' },
+  { code: 'MDRA', label: 'Nuit MDRA', startTime: '21:00', endTime: '07:00', pauseStart: '', pauseEnd: '', pauseMinutes: 0, netHours: 10.0, grossHours: 10.0, category: 'work' },
+  { code: 'REPIT', label: 'Nuit Répit', startTime: '21:00', endTime: '07:00', pauseStart: '', pauseEnd: '', pauseMinutes: 0, netHours: 10.0, grossHours: 10.0, category: 'work' },
+  { code: 'INTERNAT', label: 'Nuit Internat', startTime: '21:00', endTime: '07:00', pauseStart: '', pauseEnd: '', pauseMinutes: 0, netHours: 10.0, grossHours: 10.0, category: 'work' },
   // Repos & motifs issus de l'onglet Legende
   {
     code: 'RH',
@@ -458,16 +550,68 @@ export const DEFAULT_SHIFT_RULES: ShiftRule[] = [
     grossHours: 0,
     category: 'rest',
   },
+  {
+    code: 'RE',
+    label: 'Repos équivalent',
+    startTime: '',
+    endTime: '',
+    pauseStart: '',
+    pauseEnd: '',
+    pauseMinutes: 0,
+    netHours: 0,
+    grossHours: 0,
+    category: 'rest',
+  },
+  {
+    code: 'RJF',
+    label: 'Récupération jour férié',
+    startTime: '',
+    endTime: '',
+    pauseStart: '',
+    pauseEnd: '',
+    pauseMinutes: 0,
+    netHours: 0,
+    grossHours: 0,
+    category: 'rest',
+  },
+  {
+    code: 'CS',
+    label: 'Congé sans solde',
+    startTime: '',
+    endTime: '',
+    pauseStart: '',
+    pauseEnd: '',
+    pauseMinutes: 0,
+    netHours: 0,
+    grossHours: 0,
+    category: 'leave',
+  },
+  {
+    code: 'C',
+    label: 'Congé',
+    startTime: '',
+    endTime: '',
+    pauseStart: '',
+    pauseEnd: '',
+    pauseMinutes: 0,
+    netHours: 0,
+    grossHours: 0,
+    category: 'leave',
+  },
 ];
 
 export const MOTIF_LABELS: Record<string, string> = {
   ABS: 'Absent',
   NT: 'Non travaillé',
   RH: 'Repos hebdomadaire',
+  RE: 'Repos équivalent',
   CP: 'Congés payés',
+  CS: 'Congé sans solde',
+  C: 'Congé',
   AM: 'Arrêt maladie',
   MT: 'Mi-temps',
   RCF: 'Récupération jour férié',
+  RJF: 'Récupération jour férié',
   PV: 'Poste vacant',
   HS: 'Heure supplémentaire',
   TR: 'Transfert',
@@ -485,6 +629,14 @@ export const UNIT_LABELS: Record<string, string> = {
   U1: 'Unité 1',
   U2: 'Unité 2',
   U3: 'Unité 3',
+  MAS: 'MAS',
+  MDRA: 'MDRA',
+  REPIT: 'Répit',
+  VOLANT: 'Volant / Appartements',
+  NUIT: 'Nuit',
+  IDE: 'IDE',
+  INTERNAT: 'Internat',
+  ASR_ASL: 'ASR / ASL',
   VAC: 'Vacataires / Remplacements',
   CDD: 'CDD',
   STAGIAIRE: 'Stagiaires',
@@ -492,4 +644,21 @@ export const UNIT_LABELS: Record<string, string> = {
   HUBLO: 'Hublo',
 };
 
-export const UNIT_SHORT_ORDER = ['U1', 'U2', 'U3', 'VAC', 'A_REMPLACER', 'HUBLO', 'CDD', 'STAGIAIRE'];
+export const UNIT_SHORT_ORDER = [
+  'U1',
+  'U2',
+  'U3',
+  'MAS',
+  'MDRA',
+  'REPIT',
+  'VOLANT',
+  'NUIT',
+  'IDE',
+  'INTERNAT',
+  'ASR_ASL',
+  'VAC',
+  'A_REMPLACER',
+  'HUBLO',
+  'CDD',
+  'STAGIAIRE',
+];

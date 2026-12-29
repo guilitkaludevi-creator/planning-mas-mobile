@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Star, User, Users, X } from 'lucide-react';
 import type { NetVieGroup, Professional, UnitId } from '../types/planning';
+import { UNIT_SHORT_ORDER } from '../data/defaultConfig';
 import { normalizeText } from '../utils/dateUtils';
 import { MedocBadge, NetVieBadge, UnitBadge, VacataireBadge } from './NetVieBadges';
 
@@ -38,6 +39,33 @@ export function ProSearchBar({
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const selectedPro = professionals.find((p) => p.id === selectedProId) ?? null;
+
+  const availableUnits = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of professionals) {
+      if (p.isVacataire) set.add('VAC');
+      else if (p.defaultUnit) set.add(p.defaultUnit);
+      for (const e of Object.values(p.entries)) {
+        if (e.unit && e.unit !== 'VAC') set.add(e.unit);
+      }
+    }
+    const order = (u: string) => {
+      const idx = UNIT_SHORT_ORDER.indexOf(u);
+      return idx >= 0 ? idx : 99;
+    };
+    return Array.from(set).sort((a, b) => order(a) - order(b) || a.localeCompare(b));
+  }, [professionals]);
+
+  const hasNetVieGroups = useMemo(
+    () =>
+      professionals.some(
+        (p) =>
+          p.defaultPhase === 'A' ||
+          p.defaultPhase === 'B' ||
+          Object.values(p.entries).some((e) => e.netVieGroup === 'A' || e.netVieGroup === 'B')
+      ),
+    [professionals]
+  );
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -189,40 +217,47 @@ export function ProSearchBar({
 
         {viewScope === 'team' && (
           <>
-            <span className="chip-divider" aria-hidden="true" />
-            {(
-              [
-                { id: 'ALL', label: 'Toutes' },
-                { id: 'U1', label: 'U1' },
-                { id: 'U2', label: 'U2' },
-                { id: 'U3', label: 'U3' },
-                { id: 'VAC', label: 'Vacataires' },
-              ] as const
-            ).map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                className={`chip pressable ${unitFilter === u.id ? 'selected' : ''}`}
-                onClick={() => onChangeUnitFilter(u.id)}
-              >
-                {u.label}
-              </button>
-            ))}
-            <span className="chip-divider" aria-hidden="true" />
-            <button
-              type="button"
-              className={`chip group-a pressable ${netVieFilter === 'A' ? 'selected' : ''}`}
-              onClick={() => onChangeNetVieFilter(netVieFilter === 'A' ? 'ALL' : 'A')}
-            >
-              Pause A
-            </button>
-            <button
-              type="button"
-              className={`chip group-b pressable ${netVieFilter === 'B' ? 'selected' : ''}`}
-              onClick={() => onChangeNetVieFilter(netVieFilter === 'B' ? 'ALL' : 'B')}
-            >
-              Pause B
-            </button>
+            {availableUnits.length > 1 && (
+              <>
+                <span className="chip-divider" aria-hidden="true" />
+                <button
+                  type="button"
+                  className={`chip pressable ${unitFilter === 'ALL' ? 'selected' : ''}`}
+                  onClick={() => onChangeUnitFilter('ALL')}
+                >
+                  Toutes
+                </button>
+                {availableUnits.map((u) => (
+                  <button
+                    key={u}
+                    type="button"
+                    className={`chip pressable ${unitFilter === u ? 'selected' : ''}`}
+                    onClick={() => onChangeUnitFilter(u)}
+                  >
+                    {u === 'VAC' ? 'Vacataires' : u === 'REPIT' ? 'Répit' : u === 'VOLANT' ? 'Volant' : u === 'NUIT' ? 'Nuit' : u === 'ASR_ASL' ? 'ASR/ASL' : u}
+                  </button>
+                ))}
+              </>
+            )}
+            {hasNetVieGroups && (
+              <>
+                <span className="chip-divider" aria-hidden="true" />
+                <button
+                  type="button"
+                  className={`chip group-a pressable ${netVieFilter === 'A' ? 'selected' : ''}`}
+                  onClick={() => onChangeNetVieFilter(netVieFilter === 'A' ? 'ALL' : 'A')}
+                >
+                  Pause A
+                </button>
+                <button
+                  type="button"
+                  className={`chip group-b pressable ${netVieFilter === 'B' ? 'selected' : ''}`}
+                  onClick={() => onChangeNetVieFilter(netVieFilter === 'B' ? 'ALL' : 'B')}
+                >
+                  Pause B
+                </button>
+              </>
+            )}
           </>
         )}
       </div>

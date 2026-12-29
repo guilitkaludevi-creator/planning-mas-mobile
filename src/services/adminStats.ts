@@ -203,9 +203,9 @@ export function computeAdminStats(
         row.abs += 1;
       } else if (motif === 'F' || motif === 'FORM') {
         row.formation += 1;
-      } else if (motif === 'CP' || motif === 'CA' || motif === 'CT' || motif === 'RTT') {
+      } else if (motif === 'CP' || motif === 'CA' || motif === 'CT' || motif === 'RTT' || motif === 'CS' || motif === 'C') {
         row.cp += 1;
-      } else if (motif === 'RCF' || motif === 'REC') {
+      } else if (motif === 'RCF' || motif === 'RJF' || motif === 'REC' || motif === 'RE') {
         row.rcf += 1;
       } else if (motif === 'MT') {
         row.mt += 1;

@@ -17,8 +17,15 @@ import {
   computeSixWeekEquityStats,
   getCycleWeekNumber,
 } from '../equityEngine';
+import * as XLSX from 'xlsx';
 import { buildAdminStatsCsv, computeAdminStats } from '../adminStats';
-import { buildPlanningKey, getCurrentYearPair, inferDispositifFromText } from '../../data/defaultConfig';
+import {
+  DEFAULT_SHIFT_RULES,
+  buildPlanningKey,
+  getCurrentYearPair,
+  getEffectiveShiftRulesForPlanning,
+  inferDispositifFromText,
+} from '../../data/defaultConfig';
 import { generateDemoPlanning } from '../../data/demoPlanning';
 import { toDateKey } from '../../utils/dateUtils';
 import type { PlanningDataset } from '../../types/planning';
@@ -436,5 +443,129 @@ describe('Multi-dispositifs (6 dispositifs × 2 années) & horaires nuit', () =>
     );
     expect(resolveEffectiveDirectSyncUrl({ url: doc2Url }, gw)).toBe(builtGuid);
     expect(resolveEffectiveDirectSyncUrl({ url: doc2Url }, '')).toBeNull();
+  });
+
+  it('gère les formats réels 2026 & 2027 des 6 dispositifs (AS Jour, AS Nuit, IDE Jour, IDE Nuit, MDRA)', () => {
+    // 1. AS_JOUR 2026 vs 2027
+    const rules2026 = getEffectiveShiftRulesForPlanning(DEFAULT_SHIFT_RULES, 'AS_JOUR', 2026);
+    const as2026 = parseShiftCell('M1', '2026-05-04', 'U1', rules2026);
+    expect(as2026).toMatchObject({ startTime: '07:00', endTime: '18:00', netHours: 10 });
+    const as2026M2 = parseShiftCell('M2', '2026-05-04', 'U1', rules2026);
+    expect(as2026M2).toMatchObject({ startTime: '08:30', endTime: '19:30', netHours: 10 });
+    const as2026M3 = parseShiftCell('M3', '2026-05-04', 'U1', rules2026);
+    expect(as2026M3).toMatchObject({ startTime: '10:30', endTime: '21:30', netHours: 10 });
+
+    // Test direct sur les codes Nuit AS_NUIT / IDE_NUIT
+    const t1 = parseShiftCell('T1', '2027-01-04', 'NUIT', undefined, null, { allowNightWords: true });
+    expect(t1?.category).toBe('work');
+    expect(t1?.unit).toBe('U1');
+    expect(t1?.startTime).toBe('21:00');
+    expect(t1?.endTime).toBe('07:00');
+    expect(t1?.netHours).toBe(10);
+
+    const tm = parseShiftCell('TM', '2027-01-04', 'NUIT', undefined, null, { allowNightWords: true });
+    expect(tm?.unit).toBe('MDRA');
+    expect(tm?.startTime).toBe('21:00');
+
+    const tv = parseShiftCell('TV', '2027-01-04', 'NUIT', undefined, null, { allowNightWords: true });
+    expect(tv?.unit).toBe('VOLANT');
+
+    const mas = parseShiftCell('MAS', '2027-01-04', 'NUIT', undefined, null, { allowNightWords: true });
+    expect(mas?.unit).toBe('MAS');
+    expect(mas?.startTime).toBe('21:00');
+
+    const mdre = parseShiftCell('MDRE', '2027-01-04', 'NUIT', undefined, null, { allowNightWords: true });
+    expect(mdre?.unit).toBe('MDRA');
+
+    const t1Am = parseShiftCell('T1 AM', '2027-01-04', 'NUIT', undefined, null, { allowNightWords: true });
+    expect(t1Am?.isGreyedOut).toBe(true);
+    expect(t1Am?.startTime).toBe('21:00');
+    expect(t1Am?.netHours).toBe(0);
+
+    const absMt = parseShiftCell('ABS MT', '2026-01-04', 'NUIT', undefined, null, { allowNightWords: true });
+    expect(absMt?.isGreyedOut).toBe(true);
+    expect(absMt?.motifCode).toBe('MT');
+
+    const re = parseShiftCell('RE', '2026-01-04', 'NUIT', undefined, null, { allowNightWords: true });
+    expect(re?.category).toBe('rest');
+    expect(re?.motifCode).toBe('RE');
+
+    // 2. Variantes typo / espaces / slash IDE_JOUR & AS_JOUR
+    expect(parseShiftCell('7H19H', '2026-01-04', 'IDE')).toMatchObject({ startTime: '07:00', endTime: '19:00', category: 'work' });
+    expect(parseShiftCell('7hH18H', '2026-01-04', 'IDE')).toMatchObject({ startTime: '07:00', endTime: '18:00' });
+    expect(parseShiftCell('7-19h', '2026-01-04', 'IDE')).toMatchObject({ startTime: '07:00', endTime: '19:00' });
+    expect(parseShiftCell('9H00 17H00', '2026-01-04', 'IDE')).toMatchObject({ startTime: '09:00', endTime: '17:00' });
+    expect(parseShiftCell('11h30 19h', '2026-01-04', 'IDE')).toMatchObject({ startTime: '11:30', endTime: '19:00' });
+    expect(parseShiftCell('7H16H20', '2026-01-04', 'IDE')).toMatchObject({ startTime: '07:00', endTime: '16:20' });
+    expect(parseShiftCell('13H30/21H30', '2026-01-04', 'U1')).toMatchObject({ startTime: '13:30', endTime: '21:30' });
+    expect(parseShiftCell('u2 12h3021h30', '2026-05-04', 'U1')).toMatchObject({ unit: 'U2', startTime: '12:30', endTime: '21:30' });
+    expect(parseShiftCell('U3 M3/ sup', '2026-05-04', 'U1')).toMatchObject({ unit: 'U3', motifCode: 'HS', isGreyedOut: false });
+    expect(parseShiftCell('8h-16h F', '2026-05-04', 'IDE')).toMatchObject({ isGreyedOut: true, category: 'training', startTime: '08:00', endTime: '16:00' });
+    expect(parseShiftCell('RJF', '2026-05-04', 'IDE')).toMatchObject({ category: 'rest', motifCode: 'RJF' });
+
+    // 3. AS_EDUC_MDRA : horaires coupés, pauses officielles & motifs CS/RCF
+    const split = parseShiftCell('9h-13h15 13h45-17h30', '2026-04-06', 'MDRA');
+    expect(split).toMatchObject({
+      startTime: '09:00',
+      endTime: '17:30',
+      pauseStart: '13:15',
+      pauseEnd: '13:45',
+      pauseMinutes: 30,
+      netHours: 8,
+    });
+    const splitNl = parseShiftCell('9h30-12h30\n13h30-17h30', '2026-01-06', 'MDRA');
+    expect(splitNl).toMatchObject({
+      startTime: '09:30',
+      endTime: '17:30',
+      pauseStart: '12:30',
+      pauseEnd: '13:30',
+      pauseMinutes: 60,
+      netHours: 7,
+    });
+    const splitTypo = parseShiftCell('9h13H15  13H45-18h', '2027-01-06', 'MDRA');
+    expect(splitTypo).toMatchObject({ startTime: '09:00', endTime: '18:00', pauseMinutes: 30, netHours: 8.5 });
+
+    const mdra12 = parseShiftCell('8h30h-21h30', '2026-04-06', 'MDRA');
+    expect(mdra12).toMatchObject({ startTime: '08:30', endTime: '21:30', pauseMinutes: 60, netHours: 12 });
+
+    const mdraCs = parseShiftCell('7h-17h30 CS', '2026-04-06', 'MDRA');
+    expect(mdraCs).toMatchObject({ isGreyedOut: true, category: 'leave', motifCode: 'CS', netHours: 0, startTime: '07:00', endTime: '17:30' });
+
+    const mdraRcf = parseShiftCell('9h30-20h RCF', '2026-04-06', 'MDRA');
+    expect(mdraRcf).toMatchObject({ isGreyedOut: true, category: 'rest', motifCode: 'RCF', netHours: 0 });
+  });
+
+  it('ignore les onglets masqués/ancienne version et gère le décalage 5..31 + 1er (IDE_NUIT 2026)', () => {
+    const wb = XLSX.utils.book_new();
+    const oldSheet = XLSX.utils.aoa_to_sheet([
+      ['Nom', ...Array.from({ length: 31 }, (_, i) => i + 1)],
+      ['Ancien Pro', ...Array.from({ length: 31 }, () => 'T')],
+    ]);
+    const days = [...Array.from({ length: 27 }, (_, i) => i + 5), '1er'];
+    const rollingJan = XLSX.utils.aoa_to_sheet([
+      ['IDE NUIT Janv'],
+      [],
+      ['Nom', ...days],
+      ['IDE1 Infirmiere Test', ...days.map((d) => (d === '1er' ? 'MAS' : 'T'))],
+      ['Effectif', ...days.map(() => 1)],
+    ]);
+    XLSX.utils.book_append_sheet(wb, oldSheet, 'JANV ancienne version');
+    XLSX.utils.book_append_sheet(wb, rollingJan, 'janvier actualisé');
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+
+    const ds = parseWorkbookArrayBuffer(buf, {
+      sourceId: 'ide-nuit-2026',
+      title: 'PLANNING IDE NUIT 2026',
+      origin: 'excel',
+      year: 2026,
+      dispositif: 'IDE_NUIT',
+    });
+
+    // "Ancien Pro" ignoré, "Effectif" ignoré, préfixe "IDE1 " retiré
+    expect(ds.professionals.length).toBe(1);
+    expect(ds.professionals[0].fullName).toBe('Infirmiere Test');
+    expect(ds.professionals[0].entries['2026-01-05']?.startTime).toBe('21:00');
+    expect(ds.professionals[0].entries['2026-02-01']?.unit).toBe('MAS');
+    expect(ds.professionals[0].entries['2026-02-01']?.startTime).toBe('21:00');
   });
 });

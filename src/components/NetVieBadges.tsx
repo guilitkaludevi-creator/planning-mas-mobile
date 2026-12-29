@@ -1,8 +1,21 @@
 import { Pill } from 'lucide-react';
 import type { NetVieGroup, UnitId } from '../types/planning';
 
+const UNIT_DISPLAY_LABELS: Record<string, string> = {
+  vac: 'Vacataire',
+  mdra: 'MDRA',
+  mas: 'MAS',
+  repit: 'Répit',
+  volant: 'Volant',
+  nuit: 'Nuit',
+  ide: 'IDE',
+  internat: 'Internat',
+  asr_asl: 'ASR/ASL',
+  cdd: 'CDD',
+};
+
 export function UnitBadge({ unit }: { unit: UnitId }) {
-  const key = unit.toLowerCase();
+  const key = (unit || '').toLowerCase();
   const cls =
     key === 'u1' || key === 'm1'
       ? 'u1'
@@ -14,10 +27,16 @@ export function UnitBadge({ unit }: { unit: UnitId }) {
       ? 'vac'
       : key === 'cdd'
       ? 'cdd'
-      : key === 'nuit'
+      : key === 'nuit' || key === 'internat'
       ? 'nuit'
+      : key === 'mdra' || key === 'repit'
+      ? 'mdra'
+      : key === 'mas' || key === 'ide'
+      ? 'mas'
+      : key === 'volant'
+      ? 'volant'
       : 'other';
-  const label = key === 'vac' ? 'Vacataire' : unit;
+  const label = UNIT_DISPLAY_LABELS[key] ?? unit;
   return <span className={`unit-badge ${cls}`}>{label}</span>;
 }
 

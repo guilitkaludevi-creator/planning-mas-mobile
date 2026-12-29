@@ -116,13 +116,17 @@ export function applySixWeekEquity(
     entries: { ...p.entries },
   }));
 
-  if (!enabled) {
-    // Appliquer tout de même les pauses M2a/M2b à partir des groupes déjà présents
+  // L'équité A/B 6 semaines (M2a/M2b) s'applique uniquement à AS_JOUR (ou datasets de test sans dispositif explicite)
+  const isAsJourScope = !dataset.dispositif || dataset.dispositif === 'AS_JOUR';
+  const effectiveEnabled = enabled && isAsJourScope;
+
+  if (!effectiveEnabled) {
+    // Normaliser MT en grisé sur tous les dispositifs + appliquer les pauses M2a/M2b si AS_JOUR
     for (const pro of professionals) {
       for (const dateKey of Object.keys(pro.entries)) {
         const e = normalizeTitularMtEntry(pro, pro.entries[dateKey]);
         const cycleWeek = getCycleWeekNumber(dateKey);
-        if (e.category === 'work' && !e.isGreyedOut) {
+        if (isAsJourScope && e.category === 'work' && !e.isGreyedOut) {
           pro.entries[dateKey] = {
             ...applyPauseAndShiftCodeForGroup(e, e.netVieGroup, rules),
             cycleWeekNumber: cycleWeek,
