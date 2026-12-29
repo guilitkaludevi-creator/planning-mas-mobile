@@ -12,6 +12,7 @@ import {
   getCycleWeekNumber,
 } from '../equityEngine';
 import { buildAdminStatsCsv, computeAdminStats } from '../adminStats';
+import { buildPlanningKey, inferDispositifFromText } from '../../data/defaultConfig';
 import { generateDemoPlanning } from '../../data/demoPlanning';
 import { toDateKey } from '../../utils/dateUtils';
 import type { PlanningDataset } from '../../types/planning';
@@ -288,5 +289,43 @@ describe('computeAdminStats & buildAdminStatsCsv', () => {
     expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(csv).toContain('Vacataires distincts sollicites;2');
     expect(csv).toContain('Vacations realisees (jours);3');
+  });
+});
+
+describe('Multi-dispositifs (6 dispositifs × 2 années) & horaires nuit', () => {
+  it('génère des clés Firestore valides et distinctes pour les 6 dispositifs × 2 années', () => {
+    expect(buildPlanningKey('AS_JOUR', 2027)).toBe('as_jour_2027');
+    expect(buildPlanningKey('AS_NUIT', 2028)).toBe('as_nuit_2028');
+    expect(buildPlanningKey('IDE_JOUR', 2027)).toBe('ide_jour_2027');
+    expect(buildPlanningKey('IDE_NUIT', 2028)).toBe('ide_nuit_2028');
+    expect(buildPlanningKey('ASR_ASL', 2027)).toBe('asr_asl_2027');
+    expect(buildPlanningKey('AS_EDUC_MDRA', 2028)).toBe('as_educ_mdra_2028');
+  });
+
+  it('infère automatiquement le dispositif depuis les noms de fichiers réels', () => {
+    expect(inferDispositifFromText('PLANNING AS JOUR 2027.xlsx')).toBe('AS_JOUR');
+    expect(inferDispositifFromText('PLANNING AS NUIT 2028.xlsx')).toBe('AS_NUIT');
+    expect(inferDispositifFromText('PLANNING IDE JOUR 2027.xlsx')).toBe('IDE_JOUR');
+    expect(inferDispositifFromText('PLANNING IDE NUIT 2028.xlsx')).toBe('IDE_NUIT');
+    expect(inferDispositifFromText('PLANNING ASR ASL 2027.xlsx')).toBe('ASR_ASL');
+    expect(inferDispositifFromText('PLANNING AS EDUC MDRA 2028.xlsx')).toBe('AS_EDUC_MDRA');
+  });
+
+  it('reconnaît les postes de nuit N1, N2 et les plages explicites 21h-7h', () => {
+    const n1 = parseShiftCell('N1', '2027-01-04', 'U1');
+    expect(n1?.category).toBe('work');
+    expect(n1?.startTime).toBe('21:00');
+    expect(n1?.endTime).toBe('07:00');
+    expect(n1?.netHours).toBe(10);
+
+    const n2 = parseShiftCell('N2', '2027-01-05', 'U2');
+    expect(n2?.startTime).toBe('20:45');
+    expect(n2?.endTime).toBe('07:15');
+    expect(n2?.netHours).toBe(10.5);
+
+    const range = parseShiftCell('21h-7h', '2027-01-06', 'U3');
+    expect(range?.startTime).toBe('21:00');
+    expect(range?.endTime).toBe('07:00');
+    expect(range?.grossHours).toBe(10);
   });
 });

@@ -1,4 +1,106 @@
-import type { AzureAuthConfig, ParserMappingConfig, SharePointSource, ShiftRule } from '../types/planning';
+import type {
+  AzureAuthConfig,
+  DispositifId,
+  DispositifOption,
+  ParserMappingConfig,
+  SharePointSource,
+  ShiftRule,
+} from '../types/planning';
+
+export const DISPOSITIFS: DispositifOption[] = [
+  {
+    id: 'AS_JOUR',
+    label: 'AS Jour',
+    shortLabel: 'AS Jour',
+    description: 'Aides-soignants / AES de jour (M1 / M2 / M3)',
+    defaultRole: 'AS',
+  },
+  {
+    id: 'AS_NUIT',
+    label: 'AS Nuit',
+    shortLabel: 'AS Nuit',
+    description: 'Aides-soignants / AES de nuit',
+    defaultRole: 'AS Nuit',
+  },
+  {
+    id: 'IDE_JOUR',
+    label: 'IDE Jour',
+    shortLabel: 'IDE Jour',
+    description: 'Infirmiers diplômés d’État de jour',
+    defaultRole: 'IDE',
+  },
+  {
+    id: 'IDE_NUIT',
+    label: 'IDE Nuit',
+    shortLabel: 'IDE Nuit',
+    description: 'Infirmiers diplômés d’État de nuit',
+    defaultRole: 'IDE Nuit',
+  },
+  {
+    id: 'ASR_ASL',
+    label: 'ASR / ASL',
+    shortLabel: 'ASR / ASL',
+    description: 'Agents de services / Logistique / Restauration',
+    defaultRole: 'ASR / ASL',
+  },
+  {
+    id: 'AS_EDUC_MDRA',
+    label: 'AS / Éduc MDRA',
+    shortLabel: 'MDRA',
+    description: 'AS / Éducateurs MDRA',
+    defaultRole: 'AS / Éduc MDRA',
+  },
+];
+
+export function buildPlanningKey(dispositif: DispositifId, year: number): string {
+  const clean = String(dispositif || 'AS_JOUR')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '') || 'as_jour';
+  return `${clean}_${year}`;
+}
+
+export function getDispositifOption(id?: DispositifId): DispositifOption {
+  const found = DISPOSITIFS.find((d) => d.id === id);
+  if (found) return found;
+  const fallback = String(id || 'AS_JOUR').replace(/_/g, ' ').trim();
+  return {
+    id: id || 'AS_JOUR',
+    label: fallback || 'AS Jour',
+    shortLabel: fallback || 'AS Jour',
+    description: 'Dispositif personnalisé',
+    defaultRole: fallback || 'Pro',
+  };
+}
+
+export function getDispositifLabel(id?: DispositifId): string {
+  return getDispositifOption(id).label;
+}
+
+export function getDispositifShortLabel(id?: DispositifId): string {
+  return getDispositifOption(id).shortLabel;
+}
+
+export function inferDispositifFromText(text: string): DispositifId | null {
+  const n = String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  if (!n) return null;
+  if (/\bmdra\b/.test(n)) return 'AS_EDUC_MDRA';
+  if (/\b(asr|asl)\b/.test(n)) return 'ASR_ASL';
+  if (/\bide\b/.test(n)) {
+    return /\bnuit\b/.test(n) ? 'IDE_NUIT' : 'IDE_JOUR';
+  }
+  if (/\bas\b/.test(n) || /\baes\b/.test(n)) {
+    return /\bnuit\b/.test(n) ? 'AS_NUIT' : 'AS_JOUR';
+  }
+  return null;
+}
 
 export const DEFAULT_SHAREPOINT_URL =
   import.meta.env.VITE_DEFAULT_SHAREPOINT_URL ||
@@ -6,9 +108,10 @@ export const DEFAULT_SHAREPOINT_URL =
 
 export const DEFAULT_SOURCES: SharePointSource[] = [
   {
-    id: 'sp-mas-2027',
+    id: 'sp-as-jour-2027',
     label: 'PLANNING AS JOUR 2027',
     year: 2027,
+    dispositif: 'AS_JOUR',
     url: DEFAULT_SHAREPOINT_URL,
     isDefault: true,
     sourceType: 'sharepoint',
@@ -83,6 +186,30 @@ export const DEFAULT_SHIFT_RULES: ShiftRule[] = [
     pauseMinutes: 0,
     netHours: 0,
     grossHours: 0,
+    category: 'work',
+  },
+  {
+    code: 'N1',
+    label: 'Poste N1 (Nuit)',
+    startTime: '21:00',
+    endTime: '07:00',
+    pauseStart: '',
+    pauseEnd: '',
+    pauseMinutes: 0,
+    netHours: 10.0,
+    grossHours: 10.0,
+    category: 'work',
+  },
+  {
+    code: 'N2',
+    label: 'Poste N2 (Nuit longue)',
+    startTime: '20:45',
+    endTime: '07:15',
+    pauseStart: '',
+    pauseEnd: '',
+    pauseMinutes: 0,
+    netHours: 10.5,
+    grossHours: 10.5,
     category: 'work',
   },
   // Repos & motifs issus de l'onglet Legende

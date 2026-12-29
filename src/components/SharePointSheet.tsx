@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Cloud,
   Copy,
@@ -10,14 +12,24 @@ import {
   ExternalLink,
   FileSpreadsheet,
   KeyRound,
+  Layers,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
   Trash2,
   Upload,
 } from 'lucide-react';
+import {
+  DISPOSITIFS,
+  buildPlanningKey,
+  getDispositifOption,
+  inferDispositifFromText,
+} from '../data/defaultConfig';
 import type {
   AzureAuthConfig,
+  CloudPlanningSummary,
+  DispositifId,
   ParserMappingConfig,
   PlanningDataset,
   SharePointSource,
@@ -28,6 +40,9 @@ import { getAppRedirectUri, parseSharePointUrl } from '../services/sharepointCli
 interface SharePointSheetProps {
   sources: SharePointSource[];
   activeSourceId: string;
+  selectedDispositif: DispositifId;
+  selectedYear: number;
+  cloudCatalog: CloudPlanningSummary[];
   dataset: PlanningDataset;
   azureConfig: AzureAuthConfig;
   msalAccountName: string | null;
@@ -45,14 +60,21 @@ interface SharePointSheetProps {
   onCloudPublish: () => Promise<void>;
   onOpenAdmin?: () => void;
   onAddSource: (source: Omit<SharePointSource, 'id'>) => void;
+  onUpdateSource: (sourceId: string, patch: Partial<Omit<SharePointSource, 'id'>>) => void;
   onSelectSource: (sourceId: string) => void;
+  onSelectSlot: (dispositif: DispositifId, year: number) => void;
   onDeleteSource: (sourceId: string) => void;
   onUpdateSourceDirectUrl: (sourceId: string, directSyncUrl: string) => void;
+  onDeleteCloudPlanning?: (planningKey: string) => Promise<void>;
   onSaveAzureConfig: (config: AzureAuthConfig) => void;
   onSignIn: (configOverride?: AzureAuthConfig) => Promise<void>;
   onSignOut: () => Promise<void>;
   onSyncSource: (source: SharePointSource) => Promise<void>;
-  onImportExcelFile: (file: File) => Promise<void>;
+  onSyncAllSources?: () => Promise<void>;
+  onImportExcelFile: (
+    file: File,
+    target?: { dispositif: DispositifId; year: number }
+  ) => Promise<void>;
   onDownloadSampleExcel: () => void;
   onResetDemo: () => void;
   onUpdateShiftRules: (rules: ShiftRule[]) => void;
@@ -63,6 +85,9 @@ interface SharePointSheetProps {
 export function SharePointSheet({
   sources,
   activeSourceId,
+  selectedDispositif,
+  selectedYear,
+  cloudCatalog,
   dataset,
   azureConfig,
   msalAccountName,
@@ -80,13 +105,17 @@ export function SharePointSheet({
   onCloudPublish,
   onOpenAdmin,
   onAddSource,
+  onUpdateSource,
   onSelectSource,
+  onSelectSlot,
   onDeleteSource,
-  onUpdateSourceDirectUrl,
+  onUpdateSourceDirectUrl: _onUpdateSourceDirectUrl,
+  onDeleteCloudPlanning,
   onSaveAzureConfig,
   onSignIn,
   onSignOut,
   onSyncSource,
+  onSyncAllSources,
   onImportExcelFile,
   onDownloadSampleExcel,
   onResetDemo,
@@ -94,14 +123,22 @@ export function SharePointSheet({
   onResetShiftRules,
   onUpdateMapping,
 }: SharePointSheetProps) {
+  const [baseYear, setBaseYear] = useState<number>(() =>
+    Math.min(Math.max(selectedYear, 2024), 2045) >= 2027 ? 2027 : Math.max(selectedYear, 2024)
+  );
+  const [dispFilter, setDispFilter] = useState<DispositifId | 'ALL'>('ALL');
+
   const [showAddForm, setShowAddForm] = useState(false);
-  const [newLabel, setNewLabel] = useState('');
-  const [newYear, setNewYear] = useState(String(new Date().getFullYear() + 1));
-  const [newUrl, setNewUrl] = useState('');
-  const [newDirectUrl, setNewDirectUrl] = useState('');
+  const [editingSourceId, setEditingSourceId] = useState<string | null>(null);
+  const [formDispositif, setFormDispositif] = useState<DispositifId>(selectedDispositif || 'AS_JOUR');
+  const [formLabel, setFormLabel] = useState('');
+  const [formYear, setFormYear] = useState(String(selectedYear || 2027));
+  const [formUrl, setFormUrl] = useState('');
+  const [formDirectUrl, setFormDirectUrl] = useState('');
   const [urlError, setUrlError] = useState('');
-  const [editingDirectId, setEditingDirectId] = useState<string | null>(null);
-  const [directUrlDraft, setDirectUrlDraft] = useState('');
+
+  const [importDispositif, setImportDispositif] = useState<DispositifId>(selectedDispositif || 'AS_JOUR');
+  const [importYear, setImportYear] = useState<number>(selectedYear || 2027);
 
   const [loginHintDraft, setLoginHintDraft] = useState(azureConfig.loginHint ?? '');
   const [clientIdDraft, setClientIdDraft] = useState(azureConfig.clientId);
@@ -113,33 +150,102 @@ export function SharePointSheet({
   const [copiedDsiMessage, setCopiedDsiMessage] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const redirectUri = getAppRedirectUri();
 
-  const handleAddSubmit = (e: React.FormEvent) => {
+  const pairYears = useMemo(() => [baseYear, baseYear + 1], [baseYear]);
+
+  const configuredPairCount = useMemo(() => {
+    let count = 0;
+    for (const d of DISPOSITIFS) {
+      for (const y of pairYears) {
+        if (sources.some((s) => s.dispositif === d.id && s.year === y)) count += 1;
+      }
+    }
+    return count;
+  }, [sources, pairYears]);
+
+  const publishedPairCount = useMemo(() => {
+    let count = 0;
+    for (const d of DISPOSITIFS) {
+      for (const y of pairYears) {
+        if (cloudCatalog.some((c) => c.dispositif === d.id && c.year === y)) count += 1;
+      }
+    }
+    return count;
+  }, [cloudCatalog, pairYears]);
+
+  const syncableCount = useMemo(
+    () =>
+      sources.filter(
+        (s) => Boolean(s.directSyncUrl?.trim()) || Boolean(msalAccountName && azureConfig.clientId.trim())
+      ).length,
+    [sources, msalAccountName, azureConfig.clientId]
+  );
+
+  const openAddForSlot = (dispositif: DispositifId, year: number) => {
+    const opt = getDispositifOption(dispositif);
+    setEditingSourceId(null);
+    setFormDispositif(dispositif);
+    setFormYear(String(year));
+    setFormLabel(`PLANNING ${opt.label.toUpperCase()} ${year}`);
+    setFormUrl('');
+    setFormDirectUrl('');
+    setUrlError('');
+    setShowAddForm(true);
+    window.setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+  };
+
+  const openEditSource = (src: SharePointSource) => {
+    setEditingSourceId(src.id);
+    setFormDispositif(src.dispositif);
+    setFormYear(String(src.year));
+    setFormLabel(src.label);
+    setFormUrl(src.url);
+    setFormDirectUrl(src.directSyncUrl ?? '');
+    setUrlError('');
+    setShowAddForm(true);
+    window.setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = parseSharePointUrl(newUrl);
+    const parsed = parseSharePointUrl(formUrl);
     if (!parsed.isValid) {
       setUrlError(parsed.error || 'URL SharePoint invalide.');
       return;
     }
-    const yearNum = Number(newYear);
+    const yearNum = Number(formYear);
     if (!Number.isInteger(yearNum) || yearNum < 2020 || yearNum > 2050) {
       setUrlError('Année invalide (ex: 2027).');
       return;
     }
     setUrlError('');
-    onAddSource({
-      label: newLabel.trim() || `Planning MAS ${yearNum}`,
-      year: yearNum,
-      url: newUrl.trim(),
-      directSyncUrl: newDirectUrl.trim() || undefined,
-      sourceType: 'sharepoint',
-    });
-    setNewLabel('');
-    setNewUrl('');
-    setNewDirectUrl('');
-    setNewYear(String(yearNum + 1));
+    const opt = getDispositifOption(formDispositif);
+    const label = formLabel.trim() || `PLANNING ${opt.label.toUpperCase()} ${yearNum}`;
+
+    if (editingSourceId) {
+      onUpdateSource(editingSourceId, {
+        label,
+        year: yearNum,
+        dispositif: formDispositif,
+        url: formUrl.trim(),
+        directSyncUrl: formDirectUrl.trim() || undefined,
+      });
+    } else {
+      onAddSource({
+        label,
+        year: yearNum,
+        dispositif: formDispositif,
+        url: formUrl.trim(),
+        directSyncUrl: formDirectUrl.trim() || undefined,
+        sourceType: 'sharepoint',
+      });
+    }
     setShowAddForm(false);
+    setEditingSourceId(null);
+    setFormUrl('');
+    setFormDirectUrl('');
   };
 
   const handleCopyRedirect = () => {
@@ -153,7 +259,7 @@ export function SharePointSheet({
     const emailLine = loginHintDraft.trim() ? ` (compte concerné : ${loginHintDraft.trim()})` : '';
     const msg = [
       'Bonjour,',
-      `Pour connecter notre petite application web mobile de lecture du planning SharePoint MAS${emailLine}, pourriez-vous créer (ou autoriser) une inscription d’application dans Microsoft Entra ID ?`,
+      `Pour connecter notre petite application web mobile de lecture des plannings SharePoint MAS${emailLine}, pourriez-vous créer (ou autoriser) une inscription d’application dans Microsoft Entra ID ?`,
       '',
       '- Nom : Planning MAS Mobile',
       '- Type de plateforme : Single-page application (SPA)',
@@ -168,6 +274,11 @@ export function SharePointSheet({
       setTimeout(() => setCopiedDsiMessage(false), 2200);
     });
   };
+
+  const visibleDispositifs = useMemo(
+    () => (dispFilter === 'ALL' ? DISPOSITIFS : DISPOSITIFS.filter((d) => d.id === dispFilter)),
+    [dispFilter]
+  );
 
   const workRules = shiftRules.filter((r) => r.category === 'work');
 
@@ -185,7 +296,7 @@ export function SharePointSheet({
 
   return (
     <div className="view-stack">
-      {/* 0. Diffusion temps réel Firebase / Firestore (tous les téléphones sans config) */}
+      {/* 0. Diffusion temps réel Firebase / Firestore */}
       <section className="glass-card section-card">
         <div className="section-header">
           <h2 className="section-title">
@@ -198,14 +309,14 @@ export function SharePointSheet({
               : cloudStatus === 'connecting'
               ? 'Connexion…'
               : cloudStatus === 'empty'
-              ? 'En attente'
+              ? 'Non publié'
               : 'Hors ligne'}
           </span>
         </div>
 
         <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
-          Grâce à <strong>Firebase Firestore</strong>, les pros n’ont rien à configurer sur leur téléphone :
-          dès que vous (cadre/admin) publiez ou synchronisez depuis SharePoint, <strong>tous les téléphones se mettent à jour instantanément</strong>.
+          Chaque couple <strong>Dispositif + Année</strong> dispose de son propre espace isolé dans{' '}
+          <strong>Firebase Firestore</strong> : aucun écrasement entre vos 12 plannings, et tous les téléphones sont mis à jour en direct sans configuration.
         </p>
 
         {cloudAdminEmail ? (
@@ -225,10 +336,10 @@ export function SharePointSheet({
                 type="button"
                 className="btn btn-sm btn-primary pressable"
                 onClick={onCloudPublish}
-                disabled={isSyncing}
+                disabled={isSyncing || dataset.professionals.length === 0}
               >
                 <Upload size={14} />
-                Publier vers tous les téléphones
+                Publier « {getDispositifOption(selectedDispositif).shortLabel} {selectedYear} »
               </button>
               {onOpenAdmin && (
                 <button
@@ -237,7 +348,7 @@ export function SharePointSheet({
                   onClick={onOpenAdmin}
                 >
                   <BarChart3 size={14} />
-                  Bilan Admin (Absences & Vacataires)
+                  Bilan Admin
                 </button>
               )}
               <button type="button" className="btn btn-sm btn-danger pressable" onClick={onCloudSignOut}>
@@ -271,62 +382,133 @@ export function SharePointSheet({
         </label>
       </section>
 
-      {/* 1. Sources SharePoint multi-années */}
+      {/* 1. Matrice multi-SharePoint : 6 Dispositifs × 2 Années */}
       <section className="glass-card section-card">
-        <div className="section-header">
-          <h2 className="section-title">
-            <Cloud size={17} />
-            Plannings SharePoint par année
-          </h2>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary pressable"
-            onClick={() => setShowAddForm((v) => !v)}
-          >
-            <Plus size={14} />
-            Nouvelle année
-          </button>
+        <div className="section-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div>
+            <h2 className="section-title">
+              <Layers size={17} />
+              Plannings SharePoint (Dispositifs &amp; Années)
+            </h2>
+            <div className="tabular-nums" style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-secondary)', marginTop: 2 }}>
+              {configuredPairCount} / {DISPOSITIFS.length * 2} liens configurés · {publishedPairCount} publiés Cloud
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {onSyncAllSources && syncableCount > 1 && (
+              <button
+                type="button"
+                className="btn btn-sm btn-glass pressable"
+                onClick={onSyncAllSources}
+                disabled={isSyncing}
+              >
+                <RefreshCw size={13} className={isSyncing ? 'spinning' : ''} />
+                Tout sync ({syncableCount})
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm btn-primary pressable"
+              onClick={() => openAddForSlot(selectedDispositif, selectedYear)}
+            >
+              <Plus size={14} />
+              Ajouter un SharePoint
+            </button>
+          </div>
         </div>
 
-        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
-          Ajoutez un nouveau lien SharePoint dès qu’une nouvelle année commence et basculez entre vos plannings en un tap.
-        </p>
+        {/* Sélecteur de paire d'années (année en cours + année suivante) */}
+        <div className="sp-pair-bar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              className="icon-btn pressable"
+              style={{ width: 30, height: 30 }}
+              onClick={() => setBaseYear((y) => Math.max(2020, y - 1))}
+              aria-label="Années précédentes"
+            >
+              <ChevronLeft size={15} />
+            </button>
+            <span className="tabular-nums" style={{ fontSize: 12.5, fontWeight: 800 }}>
+              Années {baseYear} &amp; {baseYear + 1}
+            </span>
+            <button
+              type="button"
+              className="icon-btn pressable"
+              style={{ width: 30, height: 30 }}
+              onClick={() => setBaseYear((y) => Math.min(2049, y + 1))}
+              aria-label="Années suivantes"
+            >
+              <ChevronRight size={15} />
+            </button>
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={liveSyncEnabled}
+              onChange={(e) => onToggleLiveSync(e.target.checked)}
+            />
+            <span>Auto-sync 60 s</span>
+          </label>
+        </div>
 
-        <label
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 9,
-            padding: '10px 12px',
-            borderRadius: 14,
-            background: 'var(--glass-bg-subtle)',
-            border: '1px solid var(--glass-border-subtle)',
-            fontSize: 12.5,
-            fontWeight: 700,
-            color: 'var(--ink-primary)',
-            cursor: 'pointer',
-          }}
-        >
-          <input
-            type="checkbox"
-            checked={liveSyncEnabled}
-            onChange={(e) => onToggleLiveSync(e.target.checked)}
-          />
-          <span>Mise à jour automatique en live (toutes les 60 s & au retour sur l’app)</span>
-        </label>
+        {/* Filtres par dispositif */}
+        <div className="sp-disp-filter-row" role="tablist" aria-label="Filtrer par dispositif">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={dispFilter === 'ALL'}
+            className={`chip pressable ${dispFilter === 'ALL' ? 'selected' : ''}`}
+            onClick={() => setDispFilter('ALL')}
+          >
+            Tous (6)
+          </button>
+          {DISPOSITIFS.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              role="tab"
+              aria-selected={dispFilter === d.id}
+              className={`chip pressable ${dispFilter === d.id ? 'selected' : ''}`}
+              onClick={() => setDispFilter(d.id)}
+            >
+              {d.shortLabel}
+            </button>
+          ))}
+        </div>
 
+        {/* Formulaire Ajout / Modification d'un lien SharePoint */}
         {showAddForm && (
-          <form onSubmit={handleAddSubmit} className="sp-source-card form-grid" style={{ borderColor: 'var(--accent)' }}>
-            <div className="form-row-2">
+          <form
+            ref={formRef}
+            onSubmit={handleFormSubmit}
+            className="sp-source-card form-grid"
+            style={{ borderColor: 'var(--accent)' }}
+          >
+            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink-primary)' }}>
+              {editingSourceId ? 'Modifier le planning SharePoint' : 'Lier un planning SharePoint'}
+            </div>
+            <div className="form-row-2" style={{ gridTemplateColumns: '1fr 110px' }}>
               <label className="field-label">
-                Libellé
-                <input
-                  type="text"
+                Dispositif
+                <select
                   className="glass-input field-input"
-                  placeholder="Ex: Planning MAS 2027"
-                  value={newLabel}
-                  onChange={(e) => setNewLabel(e.target.value)}
-                />
+                  value={formDispositif}
+                  onChange={(e) => {
+                    const nextDisp = e.target.value as DispositifId;
+                    setFormDispositif(nextDisp);
+                    if (!editingSourceId) {
+                      setFormLabel(`PLANNING ${getDispositifOption(nextDisp).label.toUpperCase()} ${formYear}`);
+                    }
+                  }}
+                >
+                  {DISPOSITIFS.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label className="field-label">
                 Année
@@ -335,21 +517,37 @@ export function SharePointSheet({
                   min={2020}
                   max={2050}
                   className="glass-input field-input tabular-nums"
-                  value={newYear}
-                  onChange={(e) => setNewYear(e.target.value)}
+                  value={formYear}
+                  onChange={(e) => {
+                    const y = e.target.value;
+                    setFormYear(y);
+                    if (!editingSourceId && /^\d{4}$/.test(y)) {
+                      setFormLabel(`PLANNING ${getDispositifOption(formDispositif).label.toUpperCase()} ${y}`);
+                    }
+                  }}
                   required
                 />
               </label>
             </div>
+            <label className="field-label">
+              Libellé
+              <input
+                type="text"
+                className="glass-input field-input"
+                placeholder="Ex: PLANNING AS NUIT 2027"
+                value={formLabel}
+                onChange={(e) => setFormLabel(e.target.value)}
+              />
+            </label>
             <label className="field-label">
               Lien SharePoint Excel (.xlsx / doc2.aspx)
               <input
                 type="url"
                 className="glass-input field-input"
                 placeholder="https://fsjdparis.sharepoint.com/:x:/r/sites/..."
-                value={newUrl}
+                value={formUrl}
                 onChange={(e) => {
-                  setNewUrl(e.target.value);
+                  setFormUrl(e.target.value);
                   if (urlError) setUrlError('');
                 }}
                 required
@@ -361,21 +559,25 @@ export function SharePointSheet({
                 type="url"
                 className="glass-input field-input"
                 placeholder="https://prod-xx.westeurope.logic.azure.com/..."
-                value={newDirectUrl}
-                onChange={(e) => setNewDirectUrl(e.target.value)}
+                value={formDirectUrl}
+                onChange={(e) => setFormDirectUrl(e.target.value)}
               />
             </label>
             {urlError && (
               <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--status-absence)' }}>{urlError}</div>
             )}
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="submit" className="btn btn-sm btn-primary pressable">
-                Enregistrer & activer
+                {editingSourceId ? 'Enregistrer les modifications' : 'Enregistrer & activer'}
               </button>
               <button
                 type="button"
                 className="btn btn-sm btn-glass pressable"
-                onClick={() => setShowAddForm(false)}
+                onClick={() => {
+                  setShowAddForm(false);
+                  setEditingSourceId(null);
+                  setUrlError('');
+                }}
               >
                 Annuler
               </button>
@@ -383,118 +585,179 @@ export function SharePointSheet({
           </form>
         )}
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {sources.map((src) => {
-            const isActive = src.id === activeSourceId;
+        {/* Groupes par Dispositif (2 créneaux annuels + éventuelles années supplémentaires) */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {visibleDispositifs.map((disp) => {
+            const dispSources = sources.filter((s) => s.dispositif === disp.id);
+            const dispCloud = cloudCatalog.filter((c) => c.dispositif === disp.id);
+            const yearsSet = new Set<number>(pairYears);
+            dispSources.forEach((s) => yearsSet.add(s.year));
+            dispCloud.forEach((c) => yearsSet.add(c.year));
+            const sortedYears = Array.from(yearsSet).sort((a, b) => a - b);
+
             return (
-              <div key={src.id} className={`sp-source-card ${isActive ? 'active' : ''}`}>
-                <div className="sp-source-top">
-                  <div style={{ minWidth: 0 }}>
-                    <div className="sp-source-title">
-                      {src.label} <span className="tabular-nums" style={{ opacity: 0.75 }}>({src.year})</span>
-                    </div>
-                    <div className="sp-source-url">{src.url}</div>
+              <div key={disp.id} className="sp-disp-group">
+                <div className="sp-disp-group-head">
+                  <div>
+                    <div className="sp-disp-group-title">{disp.label}</div>
+                    <div className="sp-disp-group-sub">{disp.description}</div>
                   </div>
-                  {isActive && (
-                    <span className="status-badge ok" style={{ flexShrink: 0 }}>
-                      <CheckCircle2 size={12} />
-                      Actif
-                    </span>
-                  )}
+                  <span className="section-count tabular-nums">
+                    {dispSources.length} lien{dispSources.length > 1 ? 's' : ''} · {dispCloud.length} Cloud
+                  </span>
                 </div>
 
-                {src.lastSyncedAt && (
-                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                    Dernière synchro : {new Date(src.lastSyncedAt).toLocaleString('fr-FR')}
-                  </div>
-                )}
+                <div className="sp-slot-grid">
+                  {sortedYears.map((yr) => {
+                    const src = dispSources.find((s) => s.year === yr);
+                    const cloudItem = dispCloud.find((c) => c.year === yr);
+                    const isActiveSlot = selectedDispositif === disp.id && selectedYear === yr;
+                    const expectedKey = buildPlanningKey(disp.id, yr);
 
-                {src.directSyncUrl && (
-                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--status-rest)' }}>
-                    Synchro directe Power Automate / .xlsx configurée
-                  </div>
-                )}
+                    if (!src) {
+                      return (
+                        <div
+                          key={`${disp.id}-${yr}`}
+                          className={`sp-slot-empty ${isActiveSlot ? 'active' : ''}`}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                            <span className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 800 }}>
+                              {disp.shortLabel} · {yr}
+                            </span>
+                            {cloudItem ? (
+                              <span className="status-badge ok" style={{ fontSize: 10 }}>
+                                Cloud ({cloudItem.proCount} pros)
+                              </span>
+                            ) : (
+                              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--ink-muted)' }}>
+                                Vide
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary pressable"
+                              onClick={() => openAddForSlot(disp.id, yr)}
+                            >
+                              <Plus size={13} />
+                              Lier SharePoint
+                            </button>
+                            {cloudItem && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-glass pressable"
+                                onClick={() => onSelectSlot(disp.id, yr)}
+                              >
+                                Ouvrir Cloud
+                              </button>
+                            )}
+                            {cloudItem && cloudAdminEmail && onDeleteCloudPlanning && !cloudItem.isLegacyActive && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-danger pressable"
+                                onClick={() => onDeleteCloudPlanning(cloudItem.planningKey || expectedKey)}
+                                aria-label={`Supprimer ${disp.label} ${yr} du Cloud`}
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    }
 
-                {editingDirectId === src.id ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <input
-                      type="url"
-                      className="glass-input field-input"
-                      placeholder="https://... (URL HTTPS Power Automate renvoyant le .xlsx)"
-                      value={directUrlDraft}
-                      onChange={(e) => setDirectUrlDraft(e.target.value)}
-                    />
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-primary pressable"
-                        onClick={() => {
-                          onUpdateSourceDirectUrl(src.id, directUrlDraft);
-                          setEditingDirectId(null);
-                        }}
-                      >
-                        Enregistrer
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-glass pressable"
-                        onClick={() => setEditingDirectId(null)}
-                      >
-                        Annuler
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
+                    const isActiveSource = src.id === activeSourceId || isActiveSlot;
+                    return (
+                      <div key={src.id} className={`sp-source-card ${isActiveSource ? 'active' : ''}`}>
+                        <div className="sp-source-top">
+                          <div style={{ minWidth: 0 }}>
+                            <div className="sp-source-title">
+                              {src.label}{' '}
+                              <span className="tabular-nums" style={{ opacity: 0.72 }}>
+                                ({src.year})
+                              </span>
+                            </div>
+                            <div className="sp-source-url">{src.url}</div>
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
+                            {isActiveSource && (
+                              <span className="status-badge ok">
+                                <CheckCircle2 size={11} />
+                                Actif
+                              </span>
+                            )}
+                            {cloudItem && (
+                              <span className="status-badge ok" style={{ fontSize: 10 }}>
+                                Cloud · {cloudItem.proCount}p
+                              </span>
+                            )}
+                          </div>
+                        </div>
 
-                <div className="sp-source-actions">
-                  {!isActive && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-glass pressable"
-                      onClick={() => onSelectSource(src.id)}
-                    >
-                      Activer
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary pressable"
-                    onClick={() => onSyncSource(src)}
-                    disabled={isSyncing}
-                  >
-                    <RefreshCw size={13} className={isSyncing ? 'spinning' : ''} />
-                    Synchroniser
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-glass pressable"
-                    onClick={() => {
-                      setEditingDirectId(editingDirectId === src.id ? null : src.id);
-                      setDirectUrlDraft(src.directSyncUrl ?? '');
-                    }}
-                  >
-                    Lien direct
-                  </button>
-                  <a
-                    href={src.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn btn-sm btn-glass pressable"
-                    style={{ textDecoration: 'none' }}
-                  >
-                    <ExternalLink size={13} />
-                    Ouvrir
-                  </a>
-                  {!src.isDefault && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-danger pressable"
-                      onClick={() => onDeleteSource(src.id)}
-                      aria-label={`Supprimer ${src.label}`}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  )}
+                        {src.lastSyncedAt && (
+                          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                            Synchro : {new Date(src.lastSyncedAt).toLocaleString('fr-FR')}
+                          </div>
+                        )}
+                        {src.directSyncUrl && (
+                          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--status-rest)' }}>
+                            Flux direct Power Automate / .xlsx prêt
+                          </div>
+                        )}
+
+                        <div className="sp-source-actions">
+                          {!isActiveSource && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-glass pressable"
+                              onClick={() => onSelectSource(src.id)}
+                            >
+                              Afficher
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary pressable"
+                            onClick={() => onSyncSource(src)}
+                            disabled={isSyncing}
+                          >
+                            <RefreshCw size={12} className={isSyncing ? 'spinning' : ''} />
+                            Sync
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-glass pressable"
+                            onClick={() => openEditSource(src)}
+                            title="Modifier le lien SharePoint ou l’URL directe Power Automate"
+                          >
+                            <Pencil size={12} />
+                            Modifier
+                          </button>
+                          <a
+                            href={src.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn btn-sm btn-glass pressable"
+                            style={{ textDecoration: 'none' }}
+                          >
+                            <ExternalLink size={12} />
+                            Ouvrir
+                          </a>
+                          {!src.isDefault && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-danger pressable"
+                              onClick={() => onDeleteSource(src.id)}
+                              aria-label={`Supprimer ${src.label}`}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -677,18 +940,46 @@ export function SharePointSheet({
         )}
       </section>
 
-      {/* 3. Import Excel de secours & Données */}
+      {/* 3. Import Excel ciblé par dispositif et année */}
       <section className="glass-card section-card">
         <div className="section-header">
           <h2 className="section-title">
             <FileSpreadsheet size={16} />
-            Import Excel de secours & Modèle
+            Import Excel (.xlsx) ciblé
           </h2>
-          <span className="section-count">{dataset.professionals.length} pros chargés</span>
+          <span className="section-count">{dataset.professionals.length} pros affichés</span>
         </div>
         <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
-          Vous pouvez aussi exporter le fichier Excel depuis SharePoint et l’importer ici (fonctionne hors connexion après import).
+          Choisissez le dispositif et l’année cibles avant d’importer un fichier Excel (détection auto depuis le nom du fichier si reconnu, ex. <em>PLANNING IDE NUIT 2028.xlsx</em>).
         </p>
+
+        <div className="form-row-2" style={{ gridTemplateColumns: '1fr 110px' }}>
+          <label className="field-label">
+            Dispositif cible
+            <select
+              className="glass-input field-input"
+              value={importDispositif}
+              onChange={(e) => setImportDispositif(e.target.value as DispositifId)}
+            >
+              {DISPOSITIFS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field-label">
+            Année cible
+            <input
+              type="number"
+              min={2020}
+              max={2050}
+              className="glass-input field-input tabular-nums"
+              value={importYear}
+              onChange={(e) => setImportYear(Number(e.target.value) || selectedYear)}
+            />
+          </label>
+        </div>
 
         <input
           ref={fileInputRef}
@@ -698,7 +989,15 @@ export function SharePointSheet({
           onChange={async (e) => {
             const file = e.target.files?.[0];
             if (file) {
-              await onImportExcelFile(file);
+              const detectedDisp = inferDispositifFromText(file.name) ?? importDispositif;
+              const ym = file.name.match(/\b(20\d{2})\b/);
+              const detectedYear = ym ? Number(ym[1]) : importYear;
+              setImportDispositif(detectedDisp);
+              setImportYear(detectedYear);
+              await onImportExcelFile(file, {
+                dispositif: detectedDisp,
+                year: detectedYear,
+              });
             }
             e.target.value = '';
           }}
@@ -732,14 +1031,14 @@ export function SharePointSheet({
           style={{ width: '100%' }}
           onClick={() => setShowRules((v) => !v)}
         >
-          <h2 className="section-title">Horaires, pauses & mapping Excel</h2>
+          <h2 className="section-title">Horaires, pauses &amp; mapping Excel</h2>
           {showRules ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
         </button>
 
         {showRules && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
-              Ajustez les pauses par défaut associées à chaque amplitude horaire :
+              Ajustez les pauses par défaut associées à chaque amplitude horaire (jour &amp; nuit) :
             </div>
             <div className="rules-table">
               <div

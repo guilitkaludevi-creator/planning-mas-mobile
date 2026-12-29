@@ -1657,3 +1657,251 @@ button {
   color: #ffffff;
   border-color: transparent;
 }
+
+/* ---------- Multi-Dispositif & Multi-Année Switcher ---------- */
+.planning-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 20px;
+}
+
+.planning-switcher.compact {
+  padding: 8px 10px;
+  gap: 6px;
+}
+
+.ps-dispositif-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.ps-dispositif-row::-webkit-scrollbar {
+  display: none;
+}
+
+.ps-disp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--ink-secondary);
+  background: var(--glass-bg-subtle);
+  border: 1px solid var(--glass-border-subtle);
+  transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+}
+
+.ps-disp-pill.active {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 6px 14px -4px rgba(2, 132, 199, 0.45);
+}
+
+.ps-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.ps-dot.cloud {
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
+}
+
+.ps-disp-pill.active .ps-dot.cloud,
+.ps-year-pill.active .ps-dot.cloud {
+  background: #a7f3d0;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.28);
+}
+
+.ps-dot.local {
+  background: #f59e0b;
+}
+
+.ps-dot.empty {
+  background: var(--ink-muted);
+  opacity: 0.45;
+}
+
+.ps-year-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ps-year-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.ps-status-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.ps-status-tag.cloud {
+  background: rgba(16, 185, 129, 0.16);
+  color: #047857;
+}
+
+.ps-status-tag.local,
+.ps-status-tag.source {
+  background: rgba(245, 158, 11, 0.16);
+  color: #92400e;
+}
+
+.ps-status-tag.empty {
+  background: var(--glass-border-subtle);
+  color: var(--ink-muted);
+}
+
+.ps-year-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.ps-year-icon {
+  color: var(--ink-muted);
+  margin-right: 1px;
+}
+
+.ps-year-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink-secondary);
+  background: var(--glass-bg-subtle);
+  border: 1px solid var(--glass-border-subtle);
+}
+
+.ps-year-pill.active {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+/* Matrice SharePoint 6 dispositifs × 2 années */
+.sp-pair-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--glass-bg-subtle);
+  border: 1px solid var(--glass-border-subtle);
+}
+
+.sp-disp-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.sp-disp-filter-row::-webkit-scrollbar {
+  display: none;
+}
+
+.sp-disp-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--glass-bg-subtle);
+  border: 1px solid var(--glass-border-subtle);
+}
+
+.sp-disp-group-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sp-disp-group-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.sp-disp-group-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.sp-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+}
+
+.sp-slot-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px dashed var(--glass-border);
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.sp-slot-empty.active {
+  border-color: var(--accent);
+}
+
+.slot-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 26px 18px;
+  border-radius: 22px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ps-status-tag.cloud {
+    background: rgba(16, 185, 129, 0.24);
+    color: #6ee7b7;
+  }
+  .ps-status-tag.local,
+  .ps-status-tag.source {
+    background: rgba(245, 158, 11, 0.24);
+    color: #fcd34d;
+  }
+  .sp-slot-empty {
+    background: rgba(15, 23, 42, 0.25);
+  }
+}

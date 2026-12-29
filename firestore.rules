@@ -7,7 +7,7 @@ rules_version = '2';
 // This security rules file assumes the following data structures:
 //
 // Collection: planning_meta
-// Document ID: docId (e.g., "active", alphanumeric/underscore/hyphen, 1..64 chars)
+// Document ID: docId (e.g., "active" or planningKey like "as_jour_2027", alphanumeric/underscore/hyphen, 1..64 chars)
 // Access: Public read (no login required for staff mobile PWA), admin write/delete only
 // Fields:
 //   - year: int (required, 2020..2100) - Schedule year
@@ -19,8 +19,18 @@ rules_version = '2';
 //   - origin: string (optional, max 50 chars) - Data origin (e.g., "excel", "sharepoint", "cloud")
 //   - sheetNames: list (optional, max 50 items) - Excel worksheet names
 //   - publishedBy: string (optional, max 200 chars) - Admin display name or identifier
+//   - dispositif: string (optional, max 64 chars) - Dispositif identifier (e.g., "AS_JOUR", "IDE_NUIT")
+//   - planningKey: string (optional, max 64 chars) - Multi-dispositif / multi-year key (e.g., "as_jour_2027")
+//   - storageLayout: string (optional, max 32 chars) - Storage layout marker (e.g., "subcollection", "legacy")
+//   - monthDocIds: list (optional, max 24 items) - List of published month document IDs ("YYYY-MM")
 //
-// Collection: planning_months
+// Subcollection: planning_meta/{docId}/months
+// Document ID: monthId (format "YYYY-MM", valid month 01..12, e.g., "2027-01")
+// Access: Public read (no login required for staff mobile PWA), admin write/delete only
+// Used for multi-SharePoint / multi-dispositif / multi-year plannings.
+// Fields: same schema as planning_months below.
+//
+// Collection: planning_months (legacy / active root layout, kept for 100% backward compatibility)
 // Document ID: monthId (format "YYYY-MM", valid month 01..12, e.g., "2027-01")
 // Access: Public read (no login required for staff mobile PWA), admin write/delete only
 // Fields:
@@ -38,10 +48,10 @@ rules_version = '2';
 // Managed exclusively server-side / via Firebase Console.
 //
 // ===============================================================
-// NOTE: Public read on planning_meta and planning_months is explicitly
-// requested so staff mobile devices receive realtime schedule updates
-// without signing in. Avoid storing PII (emails, phone numbers) or
-// sensitive HR/medical motifs in these public collections.
+// NOTE: Public read on planning_meta, planning_meta/{docId}/months, and
+// planning_months is explicitly requested so staff mobile devices receive
+// realtime schedule updates without signing in. Avoid storing PII (emails,
+// phone numbers) or sensitive HR/medical motifs in these public collections.
 // Once the Firestore publisher payload is finalized, tighten write
 // rules with hasOnlyAllowedFields([...]) to prevent extraneous fields.
 // ===============================================================
@@ -127,6 +137,10 @@ service cloud.firestore {
         && isValidOptionalString(data, 'title', 200)
         && isValidOptionalString(data, 'origin', 50)
         && isValidOptionalString(data, 'publishedBy', 200)
+        && isValidOptionalString(data, 'dispositif', 64)
+        && isValidOptionalString(data, 'planningKey', 64)
+        && isValidOptionalString(data, 'storageLayout', 32)
+        && (!('monthDocIds' in data) || isValidList(data.monthDocIds, 24))
         && (!('sheetNames' in data) || isValidList(data.sheetNames, 50));
     }
 
@@ -148,13 +162,23 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // Métadonnées actives du planning (ex. planning_meta/active)
+    // Métadonnées des plannings (ex. planning_meta/active ou planning_meta/{planningKey})
     // Lecture publique pour la synchronisation temps réel sur les téléphones.
     // Écriture et suppression réservées exclusivement aux administrateurs.
     match /planning_meta/{docId} {
       allow read: if true;
       allow create, update: if isAdmin() && isValidPlanningMeta(docId, request.resource.data);
       allow delete: if isAdmin();
+
+      // Sous-collection mensuelle par planning (multi-dispositif / multi-année)
+      // ex. planning_meta/as_jour_2027/months/2027-01
+      // Lecture publique pour la consultation mobile temps réel.
+      // Écriture et suppression réservées exclusivement aux administrateurs.
+      match /months/{monthId} {
+        allow read: if true;
+        allow create, update: if isAdmin() && isValidMetaDocId(docId) && isValidPlanningMonth(monthId, request.resource.data);
+        allow delete: if isAdmin();
+      }
     }
 
     // Données mensuelles du planning (un document par mois YYYY-MM, ex. 2027-01)

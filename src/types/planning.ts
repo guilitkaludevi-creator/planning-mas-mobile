@@ -1,5 +1,22 @@
 export type UnitId = 'U1' | 'U2' | 'U3' | 'VAC' | 'CDD' | 'STAGIAIRE' | 'A_REMPLACER' | 'HUBLO' | string;
 
+export type DispositifId =
+  | 'AS_JOUR'
+  | 'AS_NUIT'
+  | 'IDE_JOUR'
+  | 'IDE_NUIT'
+  | 'ASR_ASL'
+  | 'AS_EDUC_MDRA'
+  | string;
+
+export interface DispositifOption {
+  id: DispositifId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  defaultRole: string;
+}
+
 export type NetVieGroup = 'A' | 'B' | null;
 
 export type ShiftCategory = 'work' | 'rest' | 'leave' | 'training' | 'absence' | 'vacant' | 'unknown';
@@ -72,6 +89,7 @@ export interface SharePointSource {
   id: string;
   label: string;
   year: number;
+  dispositif: DispositifId;
   url: string;
   /** Optionnel : URL directe HTTPS (ex. flux Power Automate) renvoyant le fichier .xlsx sans Client ID Azure */
   directSyncUrl?: string;
@@ -100,6 +118,8 @@ export interface AzureAuthConfig {
 export interface PlanningDataset {
   sourceId: string;
   year: number;
+  dispositif?: DispositifId;
+  planningKey?: string;
   title: string;
   updatedAt: string;
   origin: 'demo' | 'excel' | 'sharepoint' | 'cloud';
@@ -107,6 +127,19 @@ export interface PlanningDataset {
   availableMonths: number[]; // 1..12
   sheetNames: string[];
   publishedBy?: string;
+}
+
+export interface CloudPlanningSummary {
+  planningKey: string;
+  dispositif: DispositifId;
+  year: number;
+  title: string;
+  sourceId: string;
+  updatedAt: string;
+  publishedBy?: string;
+  proCount: number;
+  availableMonths: number[];
+  isLegacyActive?: boolean;
 }
 
 export interface ParsedSharePointUrl {

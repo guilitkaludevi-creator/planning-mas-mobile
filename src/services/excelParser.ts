@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import type {
   DayEntry,
+  DispositifId,
   NetVieGroup,
   ParserMappingConfig,
   PlanningDataset,
@@ -9,7 +10,13 @@ import type {
   ShiftRule,
   UnitId,
 } from '../types/planning';
-import { DEFAULT_MAPPING_CONFIG, DEFAULT_SHIFT_RULES, MOTIF_LABELS } from '../data/defaultConfig';
+import {
+  DEFAULT_MAPPING_CONFIG,
+  DEFAULT_SHIFT_RULES,
+  MOTIF_LABELS,
+  buildPlanningKey,
+  inferDispositifFromText,
+} from '../data/defaultConfig';
 import { applySixWeekEquity } from './equityEngine';
 import {
   MONTHS_FR,
@@ -96,14 +103,33 @@ function detectUnitPrefix(text: string): UnitId | null {
 }
 
 /**
- * Détecte un code poste réel (`M1`, `M2`, `M2a`, `M2b`, `M3`, `M5`).
+ * Détecte un code poste réel (`M1`, `M2`, `M2a`, `M2b`, `M3`, `M5`, `N1`, `N2` ou règles personnalisées).
  */
-function detectShiftCodeToken(text: string): { code: string; inlineGroup: NetVieGroup } | null {
+function detectShiftCodeToken(
+  text: string,
+  rules: ShiftRule[] = DEFAULT_SHIFT_RULES
+): { code: string; inlineGroup: NetVieGroup } | null {
   const m = text.match(/(?:^|[\s\-_/|(])(M[1235])\s*([ABab])?(?:$|[\s\-_/|)])/);
-  if (!m) return null;
-  const code = m[1].toUpperCase();
-  const inlineGroup = m[2] ? (m[2].toUpperCase() as 'A' | 'B') : null;
-  return { code, inlineGroup };
+  if (m) {
+    const code = m[1].toUpperCase();
+    const inlineGroup = m[2] ? (m[2].toUpperCase() as 'A' | 'B') : null;
+    return { code, inlineGroup };
+  }
+  const workCodes = rules
+    .filter((r) => r.category === 'work' && r.code && !/^M[1235]$/i.test(r.code) && !/^(MT|HS|TR)$/i.test(r.code))
+    .map((r) => r.code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .sort((a, b) => b.length - a.length);
+  if (workCodes.length > 0) {
+    const rx = new RegExp(`(?:^|[\\s\\-_/|(])(${workCodes.join('|')})\\s*([ABab])?(?:$|[\\s\\-_/|)])`, 'i');
+    const dm = text.match(rx);
+    if (dm) {
+      return {
+        code: dm[1].toUpperCase(),
+        inlineGroup: dm[2] ? (dm[2].toUpperCase() as 'A' | 'B') : null,
+      };
+    }
+  }
+  return null;
 }
 
 /**
@@ -275,7 +301,7 @@ export function parseShiftCell(
 
   const prefixUnit = detectUnitPrefix(core);
   const unit = prefixUnit ?? defaultUnit;
-  const shiftToken = detectShiftCodeToken(core);
+  const shiftToken = detectShiftCodeToken(core, rules);
   const motifToken = detectMotifToken(core);
   const explicitTimes = extractTimeRange(core);
   const netVieGroup = shiftToken?.inlineGroup ?? detectNetVieGroup(core, defaultPhase);
@@ -677,6 +703,8 @@ export function parseWorkbookArrayBuffer(
     title: string;
     origin: 'excel' | 'sharepoint';
     year?: number;
+    dispositif?: DispositifId;
+    planningKey?: string;
     rules?: ShiftRule[];
     mapping?: ParserMappingConfig;
     equityEnabled?: boolean;
@@ -888,9 +916,16 @@ export function parseWorkbookArrayBuffer(
     );
   }
 
+  const resolvedDispositif =
+    options.dispositif || inferDispositifFromText(options.title) || 'AS_JOUR';
+  const resolvedPlanningKey =
+    options.planningKey || buildPlanningKey(resolvedDispositif, fallbackYear);
+
   const rawDataset: PlanningDataset = {
     sourceId: options.sourceId,
     year: fallbackYear,
+    dispositif: resolvedDispositif,
+    planningKey: resolvedPlanningKey,
     title: options.title,
     updatedAt: new Date().toISOString(),
     origin: options.origin,
