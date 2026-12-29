@@ -30,6 +30,7 @@ const KEYS = {
   theme: 'planning_mas_theme_v1',
   liveSync: 'planning_mas_live_sync_v1',
   equityEnabled: 'planning_mas_equity_v1',
+  dismissedRolloverYear: 'planning_mas_dismissed_rollover_year_v1',
 } as const;
 
 function safeGet<T>(key: string, fallback: T): T {
@@ -248,10 +249,16 @@ export function loadShiftRules(): ShiftRule[] {
   if (!Array.isArray(saved) || saved.length === 0) {
     return DEFAULT_SHIFT_RULES;
   }
+  // Règle métier : MT (Mi-temps) est toujours considéré comme non travaillé / grisé pour les titulaires
+  const normalized = saved.map((r) =>
+    r.code.toUpperCase() === 'MT' && r.category === 'work'
+      ? { ...r, category: 'absence' as const, netHours: 0, grossHours: 0 }
+      : r
+  );
   // Fusionner les nouvelles règles par défaut (ex. N1/N2) sans écraser les personnalisations existantes
-  const existingCodes = new Set(saved.map((r) => r.code.toUpperCase()));
+  const existingCodes = new Set(normalized.map((r) => r.code.toUpperCase()));
   const additions = DEFAULT_SHIFT_RULES.filter((r) => !existingCodes.has(r.code.toUpperCase()));
-  return additions.length > 0 ? [...saved, ...additions] : saved;
+  return additions.length > 0 ? [...normalized, ...additions] : normalized;
 }
 
 export function saveShiftRules(rules: ShiftRule[]): void {
@@ -299,4 +306,13 @@ export function loadEquityEnabled(): boolean {
 
 export function saveEquityEnabled(enabled: boolean): void {
   safeSet(KEYS.equityEnabled, enabled);
+}
+
+export function loadDismissedRolloverYear(): number | null {
+  const val = safeGet<number | null>(KEYS.dismissedRolloverYear, null);
+  return typeof val === 'number' && Number.isFinite(val) ? val : null;
+}
+
+export function saveDismissedRolloverYear(year: number): void {
+  safeSet(KEYS.dismissedRolloverYear, year);
 }

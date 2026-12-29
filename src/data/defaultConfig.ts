@@ -125,12 +125,17 @@ export const DEFAULT_AZURE_CONFIG: AzureAuthConfig = {
   includeSitesScope: false,
 };
 
+export function getCurrentYearPair(now: Date = new Date()): [number, number] {
+  const y = now.getFullYear();
+  return [y, y + 1];
+}
+
 export const DEFAULT_MAPPING_CONFIG: ParserMappingConfig = {
   headerRowOverride: null,
   nameColOverride: null,
   roleColOverride: null,
   unitColOverride: null,
-  defaultYear: 2027,
+  defaultYear: new Date().getFullYear(),
 };
 
 /**
@@ -391,7 +396,7 @@ export const DEFAULT_SHIFT_RULES: ShiftRule[] = [
     pauseMinutes: 0,
     netHours: 0,
     grossHours: 0,
-    category: 'work',
+    category: 'absence',
   },
   {
     code: 'HS',

@@ -262,7 +262,7 @@ function classifyMotif(motif: string): ShiftCategory {
   if (motif === 'CP' || motif === 'CA' || motif === 'CT' || motif === 'RTT' || motif === 'EF' || motif === 'EM') {
     return 'leave';
   }
-  if (motif === 'AM' || motif === 'ABS') {
+  if (motif === 'AM' || motif === 'ABS' || motif === 'MT') {
     return 'absence';
   }
   if (motif === 'F') {
@@ -271,7 +271,7 @@ function classifyMotif(motif: string): ShiftCategory {
   if (motif === 'PV') {
     return 'vacant';
   }
-  if (motif === 'MT' || motif === 'HS' || motif === 'TR') {
+  if (motif === 'HS' || motif === 'TR') {
     return 'work';
   }
   return 'unknown';
@@ -347,7 +347,7 @@ export function parseShiftCell(
     // cela signifie qu'il TRAVAILLE en remplacement sur ce poste !
     if (options?.isReplacementRow) {
       const shiftCode = motifToken ? `${shiftToken.code} ${motifToken}` : shiftToken.code;
-      const replacementReason = motifLabel && motifToken !== 'MT' && motifToken !== 'HS' ? motifLabel : undefined;
+      const replacementReason = motifLabel && motifToken !== 'HS' ? motifLabel : undefined;
       return {
         date: dateKey,
         rawValue,
@@ -480,15 +480,16 @@ export function parseShiftCell(
     return {
       date: dateKey,
       rawValue,
-      category: cat,
+      category: motifToken === 'MT' ? 'absence' : cat,
       shiftCode: motifToken,
       motifCode: motifToken,
       motifLabel: MOTIF_LABELS[motifToken] ?? rule?.label ?? motifToken,
+      isGreyedOut: motifToken === 'MT' ? true : undefined,
       label: rule?.label ?? MOTIF_LABELS[motifToken] ?? motifToken,
       unit,
       netVieGroup: null,
-      netHours: rule?.netHours ?? 0,
-      grossHours: rule?.grossHours ?? 0,
+      netHours: motifToken === 'MT' ? 0 : rule?.netHours ?? 0,
+      grossHours: motifToken === 'MT' ? 0 : rule?.grossHours ?? 0,
       isReplacement,
       note,
     };

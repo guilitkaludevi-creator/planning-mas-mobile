@@ -1,6 +1,11 @@
 import { useMemo } from 'react';
 import { CalendarDays, Layers } from 'lucide-react';
-import { DISPOSITIFS, buildPlanningKey, getDispositifOption } from '../data/defaultConfig';
+import {
+  DISPOSITIFS,
+  buildPlanningKey,
+  getCurrentYearPair,
+  getDispositifOption,
+} from '../data/defaultConfig';
 import type { CloudPlanningSummary, DispositifId, SharePointSource } from '../types/planning';
 
 interface PlanningSwitcherProps {
@@ -50,10 +55,10 @@ export function PlanningSwitcher({
     return { inCloud, inSources, inCache };
   };
 
-  // Années disponibles pour le dispositif courant (au minimum paire courante 2027/2028)
+  // Années disponibles pour le dispositif courant (paire dynamique : 2026/2027 en 2026, puis 2027/2028 dès le 1er janvier 2027, etc.)
   const yearsForDispositif = useMemo(() => {
-    const baseYear = Math.min(selectedYear, 2027);
-    const set = new Set<number>([selectedYear, baseYear, baseYear + 1]);
+    const [currentYear, nextYear] = getCurrentYearPair();
+    const set = new Set<number>([currentYear, nextYear, selectedYear]);
     for (const s of sources) {
       if (s.dispositif === selectedDispositif) set.add(s.year);
     }

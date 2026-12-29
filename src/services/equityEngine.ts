@@ -80,6 +80,24 @@ function applyPauseAndShiftCodeForGroup(
   };
 }
 
+function normalizeTitularMtEntry(pro: Professional, entry: DayEntry): DayEntry {
+  if (pro.isVacataire || pro.defaultUnit === 'VAC') return entry;
+  const isMt =
+    entry.motifCode?.toUpperCase() === 'MT' ||
+    /\bMT\b/i.test(entry.shiftCode || '');
+  if (!isMt) return entry;
+  return {
+    ...entry,
+    category: 'absence',
+    isGreyedOut: true,
+    netHours: 0,
+    grossHours: 0,
+    netVieGroup: null,
+    motifCode: 'MT',
+    motifLabel: entry.motifLabel || 'Mi-temps',
+  };
+}
+
 /**
  * Applique l'équité A/B sur un cycle de 6 semaines :
  * - Titulaires : inversion miroir A ↔ B d'une semaine à l'autre (S1/S3/S5 = base, S2/S4/S6 = opposé)
@@ -102,7 +120,7 @@ export function applySixWeekEquity(
     // Appliquer tout de même les pauses M2a/M2b à partir des groupes déjà présents
     for (const pro of professionals) {
       for (const dateKey of Object.keys(pro.entries)) {
-        const e = pro.entries[dateKey];
+        const e = normalizeTitularMtEntry(pro, pro.entries[dateKey]);
         const cycleWeek = getCycleWeekNumber(dateKey);
         if (e.category === 'work' && !e.isGreyedOut) {
           pro.entries[dateKey] = {
@@ -158,8 +176,9 @@ export function applySixWeekEquity(
     // Passe 1 : Titulaires actifs (non grisés)
     for (const pro of professionals) {
       if (pro.isVacataire) continue;
-      const entry = pro.entries[dateKey];
-      if (!entry) continue;
+      const rawEntry = pro.entries[dateKey];
+      if (!rawEntry) continue;
+      const entry = normalizeTitularMtEntry(pro, rawEntry);
 
       if (entry.category === 'work' && !entry.isGreyedOut) {
         const baseCode = (entry.baseShiftCode || entry.shiftCode.split(/\s+/)[0] || '').toUpperCase();

@@ -12,7 +12,7 @@ import {
   getCycleWeekNumber,
 } from '../equityEngine';
 import { buildAdminStatsCsv, computeAdminStats } from '../adminStats';
-import { buildPlanningKey, inferDispositifFromText } from '../../data/defaultConfig';
+import { buildPlanningKey, getCurrentYearPair, inferDispositifFromText } from '../../data/defaultConfig';
 import { generateDemoPlanning } from '../../data/demoPlanning';
 import { toDateKey } from '../../utils/dateUtils';
 import type { PlanningDataset } from '../../types/planning';
@@ -327,5 +327,83 @@ describe('Multi-dispositifs (6 dispositifs × 2 années) & horaires nuit', () =>
     expect(range?.startTime).toBe('21:00');
     expect(range?.endTime).toBe('07:00');
     expect(range?.grossHours).toBe(10);
+  });
+
+  it('grise MT pour les titulaires (y compris via applySixWeekEquity), garde le vacataire actif, et bascule les années au 1er janvier', () => {
+    const m1Mt = parseShiftCell('M1 MT', '2026-12-29', 'U1', undefined, 'A');
+    expect(m1Mt?.isGreyedOut).toBe(true);
+    expect(m1Mt?.category).toBe('absence');
+    expect(m1Mt?.startTime).toBe('07:00');
+    expect(m1Mt?.endTime).toBe('16:00');
+    expect(m1Mt?.netHours).toBe(0);
+    expect(m1Mt?.netVieGroup).toBeNull();
+
+    const m2Mt = parseShiftCell('M2 MT', '2026-12-30', 'U2', undefined, 'B');
+    expect(m2Mt?.isGreyedOut).toBe(true);
+    expect(m2Mt?.category).toBe('absence');
+    expect(m2Mt?.startTime).toBe('08:00');
+    expect(m2Mt?.endTime).toBe('20:00');
+
+    const soloMt = parseShiftCell('MT', '2026-12-31', 'U1', undefined, 'A');
+    expect(soloMt?.isGreyedOut).toBe(true);
+    expect(soloMt?.category).toBe('absence');
+    expect(soloMt?.netHours).toBe(0);
+
+    const vacMt = parseShiftCell('U1 M2 MT', '2026-12-29', 'VAC', undefined, null, { isReplacementRow: true });
+    expect(vacMt?.isGreyedOut).toBe(false);
+    expect(vacMt?.category).toBe('work');
+    expect(vacMt?.replacementReason).toBe('Mi-temps');
+
+    // Simulation d'un ancien document Firestore où MT était encore marqué category:'work'
+    const legacyDs: PlanningDataset = {
+      sourceId: 'legacy-mt',
+      year: 2027,
+      title: 'Test Legacy MT',
+      updatedAt: new Date().toISOString(),
+      origin: 'cloud',
+      availableMonths: [1],
+      sheetNames: ['JAN'],
+      professionals: [
+        {
+          id: 'tit-1',
+          fullName: 'Titulaire MT',
+          firstName: 'Titulaire',
+          lastName: 'MT',
+          role: 'AS',
+          defaultUnit: 'U1',
+          defaultPhase: 'A',
+          entries: {
+            '2027-01-04': {
+              date: '2027-01-04',
+              rawValue: 'M2 MT',
+              category: 'work',
+              shiftCode: 'M2 MT',
+              baseShiftCode: 'M2',
+              motifCode: 'MT',
+              motifLabel: 'Mi-temps',
+              isGreyedOut: false,
+              label: 'Mi-temps',
+              startTime: '08:00',
+              endTime: '20:00',
+              netHours: 11,
+              grossHours: 12,
+              unit: 'U1',
+              netVieGroup: 'A',
+            },
+          },
+        },
+      ],
+    };
+    const normalized = applySixWeekEquity(legacyDs, undefined, true);
+    const e = normalized.professionals[0].entries['2027-01-04'];
+    expect(e.isGreyedOut).toBe(true);
+    expect(e.category).toBe('absence');
+    expect(e.netHours).toBe(0);
+    expect(e.netVieGroup).toBeNull();
+
+    // Bascule automatique de la paire d'années au 1er janvier
+    expect(getCurrentYearPair(new Date(2026, 11, 29))).toEqual([2026, 2027]);
+    expect(getCurrentYearPair(new Date(2027, 0, 1))).toEqual([2027, 2028]);
+    expect(getCurrentYearPair(new Date(2028, 0, 1))).toEqual([2028, 2029]);
   });
 });

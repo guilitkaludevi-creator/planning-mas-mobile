@@ -1891,7 +1891,21 @@ button {
   border-radius: 22px;
 }
 
+.rollover-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.14), rgba(245, 158, 11, 0.12));
+  border: 1px solid rgba(14, 165, 233, 0.34);
+}
+
 @media (prefers-color-scheme: dark) {
+  .rollover-banner {
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.2), rgba(245, 158, 11, 0.16));
+    border-color: rgba(56, 189, 248, 0.38);
+  }
   .ps-status-tag.cloud {
     background: rgba(16, 185, 129, 0.24);
     color: #6ee7b7;

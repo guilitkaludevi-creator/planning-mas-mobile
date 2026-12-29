@@ -23,6 +23,7 @@ import {
 import {
   DISPOSITIFS,
   buildPlanningKey,
+  getCurrentYearPair,
   getDispositifOption,
   inferDispositifFromText,
 } from '../data/defaultConfig';
@@ -55,6 +56,9 @@ interface SharePointSheetProps {
   cloudAdminEmail: string | null;
   onToggleLiveSync: (enabled: boolean) => void;
   onToggleEquity: (enabled: boolean) => void;
+  onDismissRolloverYear?: (year: number) => void;
+  dismissedRolloverYear?: number | null;
+  initialBaseYear?: number | null;
   onCloudSignIn: () => Promise<void>;
   onCloudSignOut: () => Promise<void>;
   onCloudPublish: () => Promise<void>;
@@ -96,6 +100,9 @@ export function SharePointSheet({
   isSyncing,
   liveSyncEnabled,
   equityEnabled,
+  onDismissRolloverYear,
+  dismissedRolloverYear,
+  initialBaseYear,
   cloudStatus,
   cloudAdminEmail,
   onToggleLiveSync,
@@ -123,10 +130,22 @@ export function SharePointSheet({
   onResetShiftRules,
   onUpdateMapping,
 }: SharePointSheetProps) {
-  const [baseYear, setBaseYear] = useState<number>(() =>
-    Math.min(Math.max(selectedYear, 2024), 2045) >= 2027 ? 2027 : Math.max(selectedYear, 2024)
-  );
+  const [currentYear, nextYear] = useMemo(() => getCurrentYearPair(), []);
+  const [baseYear, setBaseYear] = useState<number>(() => initialBaseYear ?? currentYear);
   const [dispFilter, setDispFilter] = useState<DispositifId | 'ALL'>('ALL');
+
+  const missingNextYearDispositifs = useMemo(
+    () =>
+      DISPOSITIFS.filter(
+        (d) =>
+          !sources.some((s) => s.dispositif === d.id && s.year === nextYear) &&
+          !cloudCatalog.some((c) => c.dispositif === d.id && c.year === nextYear)
+      ),
+    [sources, cloudCatalog, nextYear]
+  );
+
+  const showRolloverCard =
+    missingNextYearDispositifs.length > 0 && dismissedRolloverYear !== nextYear;
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingSourceId, setEditingSourceId] = useState<string | null>(null);
@@ -417,6 +436,48 @@ export function SharePointSheet({
             </button>
           </div>
         </div>
+
+        {/* Proposition automatique d'année suivante (2027 en 2026, puis 2028 dès le 1er janvier 2027, etc.) */}
+        {showRolloverCard && (
+          <div className="rollover-banner">
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink-primary)' }}>
+                  Préparer les plannings SharePoint {nextYear}
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)', marginTop: 2 }}>
+                  Bascule automatique chaque 1er janvier · Paire active : <strong>{currentYear} &amp; {nextYear}</strong> ({missingNextYearDispositifs.length} dispositif{missingNextYearDispositifs.length > 1 ? 's' : ''} à lier pour {nextYear}).
+                </div>
+              </div>
+              {onDismissRolloverYear && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-glass pressable"
+                  style={{ flexShrink: 0 }}
+                  onClick={() => onDismissRolloverYear(nextYear)}
+                >
+                  Plus tard
+                </button>
+              )}
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {missingNextYearDispositifs.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  className="btn btn-sm btn-primary pressable"
+                  onClick={() => {
+                    setBaseYear(currentYear);
+                    openAddForSlot(d.id, nextYear);
+                  }}
+                >
+                  <Plus size={12} />
+                  {d.shortLabel} {nextYear}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Sélecteur de paire d'années (année en cours + année suivante) */}
         <div className="sp-pair-bar">

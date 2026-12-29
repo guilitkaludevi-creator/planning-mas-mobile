@@ -15,7 +15,9 @@ import type {
 import {
   DEFAULT_SHIFT_RULES,
   DEFAULT_SOURCES,
+  DISPOSITIFS,
   buildPlanningKey,
+  getCurrentYearPair,
   getDispositifOption,
   inferDispositifFromText,
 } from './data/defaultConfig';
@@ -29,6 +31,7 @@ import {
   loadAzureConfig,
   loadCachedDataset,
   loadCachedDatasetForKey,
+  loadDismissedRolloverYear,
   loadEquityEnabled,
   loadLiveSyncEnabled,
   loadMappingConfig,
@@ -40,6 +43,7 @@ import {
   saveActiveSourceId,
   saveAzureConfig,
   saveCachedDatasetForKey,
+  saveDismissedRolloverYear,
   saveEquityEnabled,
   saveLiveSyncEnabled,
   saveMappingConfig,
@@ -176,6 +180,30 @@ export function App() {
   const [equityEnabled, setEquityEnabled] = useState<boolean>(() => loadEquityEnabled());
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('connecting');
   const [cloudAdminEmail, setCloudAdminEmail] = useState<string | null>(null);
+  const [dismissedRolloverYear, setDismissedRolloverYear] = useState<number | null>(() =>
+    loadDismissedRolloverYear()
+  );
+  const [currentYear, nextYear] = useMemo(() => getCurrentYearPair(), []);
+  const hasAnyCurrentYearPlanning = useMemo(
+    () =>
+      sources.some((s) => s.year === currentYear) ||
+      cloudCatalog.some((c) => c.year === currentYear),
+    [sources, cloudCatalog, currentYear]
+  );
+  const missingNextYearCount = useMemo(
+    () =>
+      DISPOSITIFS.filter(
+        (d) =>
+          !sources.some((s) => s.dispositif === d.id && s.year === nextYear) &&
+          !cloudCatalog.some((c) => c.dispositif === d.id && c.year === nextYear)
+      ).length,
+    [sources, cloudCatalog, nextYear]
+  );
+  const showHomeRolloverBanner =
+    Boolean(cloudAdminEmail) &&
+    hasAnyCurrentYearPlanning &&
+    missingNextYearCount > 0 &&
+    dismissedRolloverYear !== nextYear;
   const [toast, setToast] = useState<ToastState | null>(null);
   const lastAutoSyncRef = useRef<number>(0);
   const preferredProNameRef = useRef<string | null>(null);
@@ -865,6 +893,35 @@ export function App() {
           />
         )}
 
+        {activeTab !== 'sharepoint' && showHomeRolloverBanner && (
+          <div className="rollover-banner" role="status">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-primary)' }}>
+                Année {currentYear} en cours : pensez à lier vos SharePoint <strong>{nextYear}</strong> ({missingNextYearCount} dispositif{missingNextYearCount > 1 ? 's' : ''} restant{missingNextYearCount > 1 ? 's' : ''}).
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary pressable"
+                  onClick={() => setActiveTab('sharepoint')}
+                >
+                  Ajouter {nextYear}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-glass pressable"
+                  onClick={() => {
+                    saveDismissedRolloverYear(nextYear);
+                    setDismissedRolloverYear(nextYear);
+                  }}
+                >
+                  Plus tard
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {activeTab !== 'sharepoint' && activeTab !== 'admin' && !isPlanningEmpty && (
           <ProSearchBar
             professionals={dataset.professionals}
@@ -965,6 +1022,11 @@ export function App() {
             cloudAdminEmail={cloudAdminEmail}
             onToggleLiveSync={handleToggleLiveSync}
             onToggleEquity={handleToggleEquity}
+            dismissedRolloverYear={dismissedRolloverYear}
+            onDismissRolloverYear={(yr) => {
+              saveDismissedRolloverYear(yr);
+              setDismissedRolloverYear(yr);
+            }}
             onCloudSignIn={handleCloudSignIn}
             onCloudSignOut={handleCloudSignOut}
             onCloudPublish={handleCloudPublish}
